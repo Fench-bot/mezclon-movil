@@ -1,0 +1,391 @@
+"use strict";
+// Mezclón Móvil: auto-DJ en el navegador (Web Audio). Todo local: la música no sale del teléfono.
+const $ = id => document.getElementById(id);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = (p, a, b) => { const x = clamp((p - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const toast = (t, ms = 3500) => { const e = $("toast"); e.textContent = t; e.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => e.hidden = true, ms); };
+const cleanName = n => n.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_]+/g, " ").trim();
+
+// ---------------------------------------------------------------- perfiles (resumen de los de la PC)
+const MOVES = {
+  eq_blend: "MEZCLA CON EQ", bass_swap: "CAMBIO DE GRAVES", filter_blend: "MEZCLA CON FILTRO", slow_fade: "FUNDIDO SUAVE",
+  quick_swap: "CAMBIO RÁPIDO", lp_open: "ENTRADA CON FILTRO", echo_blend: "MEZCLA CON ECO", bass_kill: "CORTE DE GRAVES", free_blend: "MEZCLA LIBRE",
+};
+const PROFILES = {
+  general: ["General", { eq_blend: 4, bass_swap: 2, filter_blend: 2, lp_open: 1, echo_blend: 1, bass_kill: 1 }, false],
+  bachata: ["Bachata", { eq_blend: 5, slow_fade: 2, filter_blend: 1, echo_blend: 1 }, true],
+  cumbia: ["Cumbia", { eq_blend: 5, slow_fade: 2, bass_swap: 1, echo_blend: 1 }, true],
+  salsa: ["Salsa", { eq_blend: 5, slow_fade: 2, echo_blend: 1 }, true],
+  balada: ["Baladas / Lentos", { slow_fade: 5, eq_blend: 2, echo_blend: 1 }, true],
+  rock: ["Rock", { eq_blend: 4, bass_swap: 2, filter_blend: 2, echo_blend: 1 }, false],
+  pop: ["Pop", { eq_blend: 4, filter_blend: 2, lp_open: 2, quick_swap: 1, echo_blend: 1 }, false],
+  reggaeton: ["Reggaetón", { bass_swap: 4, quick_swap: 3, eq_blend: 2, filter_blend: 1, echo_blend: 1 }, false],
+  electronica: ["Electrónica", { eq_blend: 4, bass_swap: 3, filter_blend: 2, lp_open: 2, bass_kill: 2, echo_blend: 1 }, false],
+};
+const LIMIT = 0.05, MIX_BEATS = 16, FRAC_PLAY = 0.85;
+
+// ---------------------------------------------------------------- tonalidad y energía (igual que en la PC)
+function keyCost(a, b, ca = 1, cb = 1) {
+  if (!a || !b || Math.min(ca, cb) < 0.5) return 0.5;
+  const na = parseInt(a), nb = parseInt(b), d = Math.min((na - nb + 12) % 12, (nb - na + 12) % 12);
+  if (a.slice(-1) === b.slice(-1)) return [0, 0.1, 0.4, 0.9, 1, 1, 1][d];
+  return [0.1, 0.7, 1, 1, 1, 1, 1][d];
+}
+function arcTarget(arc, k) {
+  if (arc === "ola") return 0.5 + 0.35 * Math.sin(2 * Math.PI * (k - 2.5) / 10);
+  if (arc === "subida") return Math.min(0.9, 0.25 + 0.065 * k);
+  if (arc === "pico") return Math.min(0.85, 0.3 + 0.08 * k) - (k >= 9 && k % 4 === 0 ? 0.15 : 0);
+  return null;
+}
+
+// ---------------------------------------------------------------- almacenamiento (IndexedDB)
+const DB = {
+  db: null,
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("mezclon-movil", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("tracks", { keyPath: "id" });
+      r.onsuccess = () => { DB.db = r.result; res(); }; r.onerror = () => rej(r.error);
+    });
+  },
+  tx(mode, fn) { return new Promise((res, rej) => { const t = DB.db.transaction("tracks", mode), s = t.objectStore("tracks"); const q = fn(s); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); },
+  all() { return DB.tx("readonly", s => s.getAll()); },
+  put(o) { return DB.tx("readwrite", s => s.put(o)); },
+  del(id) { return DB.tx("readwrite", s => s.delete(id)); },
+  clear() { return DB.tx("readwrite", s => s.clear()); },
+};
+
+// ---------------------------------------------------------------- estado
+const S = {
+  lib: [], genre: "general", arc: "ola", smart: true, harm: true, wake: true,
+  playing: false, played: new Set(), setN: 0, cur: null, nxt: null, planning: false, wl: null,
+};
+const cfgLoad = () => { try { Object.assign(S, JSON.parse(localStorage.getItem("mm-cfg") || "{}")); } catch (e) { } };
+const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake })); } catch (e) { } };
+
+// ---------------------------------------------------------------- audio
+let ctx, master, echoIn, echoDelay;
+function initAudio() {
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });
+  master = ctx.createGain();
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -4; comp.knee.value = 0; comp.ratio.value = 20; comp.attack.value = 0.003; comp.release.value = 0.25;
+  master.connect(comp); comp.connect(ctx.destination);
+  echoIn = ctx.createGain(); echoDelay = ctx.createDelay(3); echoDelay.delayTime.value = 0.4;
+  const fb = ctx.createGain(); fb.gain.value = 0.55;
+  const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200;
+  echoIn.connect(echoDelay); echoDelay.connect(lp); lp.connect(fb); fb.connect(echoDelay); lp.connect(master);
+}
+
+const worker = new Worker("analysis.js");
+let wid = 0; const wpend = new Map();
+worker.onmessage = e => { const p = wpend.get(e.data.id); if (p) { wpend.delete(e.data.id); e.data.error ? p.rej(new Error(e.data.error)) : p.res(e.data.info); } };
+
+async function decodeBlob(blob) {
+  const ab = await blob.arrayBuffer();
+  return await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(rej); });
+}
+async function analyzeBlob(blob) {
+  const buf = await decodeBlob(blob);
+  const dur = buf.duration;
+  const off = new OfflineAudioContext(1, Math.ceil(dur * 11025), 11025);
+  const s = off.createBufferSource(); s.buffer = buf; s.connect(off.destination); s.start();
+  const mono = (await off.startRendering()).getChannelData(0);
+  const id = ++wid;
+  return new Promise((res, rej) => { wpend.set(id, { res, rej }); worker.postMessage({ id, y: mono, dur }, [mono.buffer]); });
+}
+
+// ---------------------------------------------------------------- biblioteca
+async function addFiles(files) {
+  initAudio();
+  const list = [...files].filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus|wma)$/i.test(f.name));
+  if (!list.length) return toast("No encontré canciones en lo que elegiste");
+  const busy = $("busy"); busy.hidden = false;
+  let ok = 0, bad = 0, i = 0;
+  for (const f of list) {
+    i++; busy.textContent = "Analizando " + i + " de " + list.length + ": " + cleanName(f.name);
+    if (S.lib.some(t => t.size === f.size && t.name === cleanName(f.name))) continue;
+    try {
+      const info = await analyzeBlob(f);
+      const t = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), name: cleanName(f.name), size: f.size, blob: f, info, added: Date.now() };
+      await DB.put(t); S.lib.push(t); ok++; renderLib();
+    } catch (e) { bad++; console.warn(f.name, e); }
+  }
+  busy.hidden = true;
+  toast(ok + " canciones agregadas" + (bad ? " · " + bad + " no se pudieron leer" : ""));
+  storageInfo();
+}
+function renderLib() {
+  const ul = $("lib"); ul.innerHTML = "";
+  $("empty").hidden = S.lib.length > 0;
+  for (const t of S.lib) {
+    const li = document.createElement("li"); if (S.cur && S.cur.t === t) li.className = "cur";
+    li.innerHTML = '<div class="tx"><div class="tt"></div><div class="mm"></div></div><button aria-label="Quitar">✕</button>';
+    li.querySelector(".tt").textContent = t.name;
+    li.querySelector(".mm").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—") + " · " + fmt(t.info.playEnd - t.info.activeStart);
+    li.querySelector(".tx").onclick = () => playNow(t);
+    li.querySelector("button").onclick = async ev => { ev.stopPropagation(); if (S.cur && S.cur.t === t) return toast("Está sonando"); await DB.del(t.id); S.lib = S.lib.filter(x => x !== t); renderLib(); storageInfo(); };
+    ul.appendChild(li);
+  }
+}
+async function storageInfo() {
+  try { const e = await navigator.storage.estimate(); $("storage").textContent = "Guardado en el teléfono: " + (e.usage / 1048576).toFixed(0) + " MB de ~" + (e.quota / 1073741824).toFixed(1) + " GB disponibles."; } catch (e) { }
+}
+
+// ---------------------------------------------------------------- decks
+function mkDeck(t, buf) {
+  const d = { t, buf, rate: 1, t0: 0, o: 0, ramp: null, stopped: false };
+  d.src = ctx.createBufferSource(); d.src.buffer = buf;
+  const f = (type, fr, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = fr; n.Q.value = q; return n; };
+  d.lo = f("lowshelf", 250, 0.7); d.mid = f("peaking", 1000, 0.5); d.hi = f("highshelf", 3500, 0.7);
+  d.hp = f("highpass", 10, 0.7); d.lp = f("lowpass", 22000, 0.7);
+  d.nrm = ctx.createGain(); d.nrm.gain.value = clamp(Math.pow(10, (-17 - t.info.loud) / 20), 0.35, 2.5);
+  d.g = ctx.createGain(); d.send = ctx.createGain(); d.send.gain.value = 0;
+  d.src.connect(d.lo); d.lo.connect(d.mid); d.mid.connect(d.hi); d.hi.connect(d.hp); d.hp.connect(d.lp); d.lp.connect(d.nrm); d.nrm.connect(d.g);
+  d.g.connect(master); d.nrm.connect(d.send); d.send.connect(echoIn);
+  return d;
+}
+function posAt(d, t) {
+  if (!d.ramp || t <= d.ramp.ts) return d.o + (t - d.t0) * d.rate;
+  const s = t - d.ramp.ts, base = d.o + (d.ramp.ts - d.t0) * d.rate, D = d.ramp.d, r = d.rate;
+  return s < D ? base + r * s + (1 - r) * s * s / (2 * D) : base + r * D + (1 - r) * D / 2 + (s - D);
+}
+function timeAt(d, x) { let a = d.t0, b = d.t0 + (x - d.o) / Math.min(d.rate, 1) + 10; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; posAt(d, m) < x ? a = m : b = m; } return (a + b) / 2; }
+function killDeck(d) { if (!d || d.stopped) return; d.stopped = true; try { d.src.stop(); } catch (e) { } setTimeout(() => { try { d.g.disconnect(); d.send.disconnect(); } catch (e) { } }, 200); }
+
+// automatización: valor v0→v1 entre las fracciones p0 y p1 de la mezcla (curva suave); geo = interpolación geométrica (filtros)
+function sched(param, tm, D, p0, p1, v0, v1, geo) {
+  const N = 10; param.setValueAtTime(v0, tm + p0 * D);
+  for (let k = 1; k <= N; k++) { const s = smooth(k / N, 0, 1); param.linearRampToValueAtTime(geo ? v0 * Math.pow(v1 / v0, s) : v0 + (v1 - v0) * s, tm + (p0 + (p1 - p0) * k / N) * D); }
+}
+const KILL = -40, LOWMID = -30;
+
+function chooseMove(prof, kc, en, ok, last) {
+  const w = {}; for (const [m, x] of Object.entries(PROFILES[prof][1])) w[m] = x;
+  if (!ok) return "free_blend";
+  const mul = (ns, f) => ns.forEach(n => { if (w[n]) w[n] *= f; });
+  if (kc >= 0.7) { mul(["filter_blend", "lp_open", "quick_swap"], 1.8); mul(["eq_blend", "slow_fade"], 0.4); mul(["bass_kill"], 1.6); } else if (kc <= 0.1) mul(["eq_blend", "slow_fade"], 1.3);
+  if (en > 0.25) { mul(["lp_open", "bass_swap"], 1.4); mul(["slow_fade"], 0.6); } else if (en < -0.25) { mul(["slow_fade", "eq_blend"], 1.4); mul(["quick_swap"], 0.6); }
+  let e = Object.entries(w); if (last && e.length > 1) e = e.filter(x => x[0] !== last);
+  let tot = e.reduce((s, x) => s + x[1], 0), r = Math.random() * tot;
+  for (const [m, x] of e) { if ((r -= x) <= 0) return m; }
+  return e[0][0];
+}
+
+// ---------------------------------------------------------------- reproducción
+function pickNext(A) {
+  const pool = S.lib.filter(t => t !== A.t && !S.played.has(t.id));
+  let c = pool; if (!c.length) { S.played.clear(); S.played.add(A.t.id); c = S.lib.filter(t => t !== A.t); }
+  if (!c.length) return null;
+  if (!S.smart) return S.lib[(S.lib.indexOf(A.t) + 1) % S.lib.length];
+  const en = S.lib.map(t => t.info.energy).sort((a, b) => a - b), pct = t => (en.filter(x => x < t.info.energy).length + 0.5) / en.length;
+  const tgt = arcTarget(S.arc, S.setN), melodic = PROFILES[S.genre][2];
+  const cost = t => {
+    const a = A.t.info, b = t.info;
+    const r = Math.min(...[1, 2, 0.5].map(m => Math.abs(b.bpm * m - a.bpm) / a.bpm));
+    let c0 = r + 0.1 * Math.abs(b.energy - a.energy) / (a.energy + 1e-9);
+    if (S.harm) c0 += (melodic ? 0.25 : 0.07) * keyCost(a.key, b.key, a.keyConf, b.keyConf);
+    if (tgt !== null && en.length >= 4) c0 += 0.18 * Math.abs(pct(t) - tgt);
+    return c0;
+  };
+  const ranked = c.map(t => [cost(t), t]).sort((x, y) => x[0] - y[0]);
+  const top = ranked.slice(0, 3).filter(x => x[0] <= ranked[0][0] + 0.12);
+  return top[Math.floor(Math.random() * top.length)][1];
+}
+
+async function startFirst(t) {
+  initAudio(); await ctx.resume();
+  const buf = await decodeBlob(t.blob);
+  const d = mkDeck(t, buf); d.g.gain.value = 1;
+  d.t0 = ctx.currentTime + 0.2; d.o = t.info.cue; d.rate = 1;
+  d.src.start(d.t0, d.o);
+  S.cur = { t, d }; S.nxt = null; S.played.add(t.id); S.setN++; S.playing = true; S.lastMove = null;
+  onTrackChange(); requestWake();
+}
+async function playNow(t) {
+  if (S.cur) { killDeck(S.cur.d); if (S.nxt) cancelPlan(); S.cur = null; }
+  $("b-play").textContent = "⏸"; showPage("suena");
+  try { await startFirst(t); } catch (e) { toast("No pude reproducir esa canción"); console.error(e); }
+}
+
+function cancelPlan() {
+  const n = S.nxt; if (!n) return;
+  killDeck(n.deck);
+  const A = S.cur.d, now = ctx.currentTime;
+  for (const p of [A.lo.gain, A.mid.gain, A.hi.gain, A.g.gain, A.send.gain, A.hp.frequency, A.lp.frequency]) { try { p.cancelScheduledValues(now); } catch (e) { } }
+  A.lo.gain.value = A.mid.gain.value = A.hi.gain.value = 0; A.g.gain.value = 1; A.send.gain.value = 0; A.hp.frequency.value = 10; A.lp.frequency.value = 22000;
+  S.nxt = null;
+}
+
+async function plan(immediate) {
+  if (S.planning || S.nxt || !S.cur) return;
+  S.planning = true;
+  try {
+    const A = S.cur.d, ia = A.t.info;
+    const nt = pickNext(S.cur.d); if (!nt) { S.planning = false; return; }
+    const ib = nt.info;
+    const buf = await decodeBlob(nt.blob);
+    if (!S.cur || S.cur.d !== A) { S.planning = false; return; }
+    const P = ia.period, now = ctx.currentTime;
+    // ¿se puede mezclar a tempo?
+    let best = null, mult = 1;
+    for (const m of [1, 2, 0.5]) { const r = ia.bpm * m / ib.bpm; if (best === null || Math.abs(r - 1) < Math.abs(best - 1)) { best = r; mult = m; } }
+    const ok = Math.abs(best - 1) <= LIMIT && ia.conf >= 0.25 && ib.conf >= 0.25;
+    const kc = keyCost(ia.key, ib.key, ia.keyConf, ib.keyConf), en = (ib.energy - ia.energy) / (ia.energy + 1e-9);
+    let move = chooseMove(S.genre, kc, en, ok, S.lastMove);
+    let beats = move === "quick_swap" ? 8 : move === "slow_fade" ? 24 : MIX_BEATS;
+    if (kc >= 0.7 && beats > 8) beats = 8;
+    const pos = posAt(A, now), span = ia.playEnd - ia.cue;
+    let D = move === "free_blend" ? 10 : beats * P;
+    let mixSrc;
+    if (immediate) {                         // «Mezclar ya»: en el próximo beat de A con un poco de margen
+      move = ok ? "eq_blend" : "free_blend"; beats = 8; D = move === "free_blend" ? 6 : beats * P;
+      mixSrc = ia.cue + Math.ceil((pos + 2.5 - ia.cue) / P) * P;
+    } else {
+      let k = Math.floor((FRAC_PLAY * span) / P / 16) * 16;
+      mixSrc = ia.cue + k * P;
+      while (mixSrc + D > ia.playEnd - 0.5 && k > 0) { k -= 16; mixSrc = ia.cue + k * P; }
+      if (ia.conf < 0.25) mixSrc = Math.max(pos + 2, ia.cue + FRAC_PLAY * span - D);
+      if (mixSrc < pos + 2) mixSrc = pos + 2.5;
+    }
+    mixSrc = Math.min(mixSrc, ia.playEnd - D - 0.3);
+    const tm = timeAt(A, mixSrc);
+    if (tm < now + 0.3) { S.planning = false; return; }
+    // el que entra
+    const B = mkDeck(nt, buf); B.rate = move === "free_blend" ? 1 : best;
+    B.t0 = tm; B.o = ib.cue;
+    B.src.playbackRate.setValueAtTime(B.rate, 0);
+    B.src.start(tm, B.o);
+    schedule(A, B, move, tm, D);
+    if (B.rate !== 1) { B.ramp = { ts: tm + D, d: 2 }; B.src.playbackRate.setValueAtTime(B.rate, tm + D); B.src.playbackRate.linearRampToValueAtTime(1, tm + D + 2); }
+    A.src.stop(tm + D + 0.6);
+    if (move === "echo_blend") echoDelay.delayTime.setValueAtTime(clamp(0.75 * P, 0.15, 2.5), tm);
+    S.nxt = { t: nt, deck: B, tm, D, move, mixSrc };
+    S.lastMove = move;
+    updateNext();
+  } catch (e) { console.error(e); toast("Error preparando la siguiente canción"); }
+  S.planning = false;
+}
+
+function schedule(A, B, move, tm, D) {
+  const lo = (a, b, A_, B_) => { sched(A.lo.gain, tm, D, a, b, 0, KILL); sched(B.lo.gain, tm, D, a, b, KILL, 0); };
+  // estado inicial del que entra: sin graves, medios y agudos bajos
+  B.lo.gain.setValueAtTime(KILL, 0); B.mid.gain.setValueAtTime(LOWMID, 0); B.hi.gain.setValueAtTime(LOWMID, 0);
+  B.g.gain.setValueAtTime(1, 0);
+  const inOut = (m0, m1, h0, h1, mo0, mo1, ho0, ho1) => {
+    sched(B.mid.gain, tm, D, m0, m1, LOWMID, 0); sched(B.hi.gain, tm, D, h0, h1, LOWMID, 0);
+    sched(A.mid.gain, tm, D, mo0, mo1, 0, LOWMID); sched(A.hi.gain, tm, D, ho0, ho1, 0, LOWMID);
+  };
+  const cut = () => { A.g.gain.setValueAtTime(1, tm + 0.97 * D); A.g.gain.linearRampToValueAtTime(0, tm + D); };
+  const std = () => inOut(0.04, 0.40, 0, 0.30, 0.60, 0.98, 0.52, 0.92);
+  switch (move) {
+    case "bass_swap": case "quick_swap": case "filter_blend": case "lp_open":
+      lo(0.485, 0.515); std(); cut();
+      if (move === "filter_blend") { sched(A.hp.frequency, tm, D, 0.30, 0.95, 20, 2500, true); sched(B.lp.frequency, tm, D, 0, 0.55, 300, 18000, true); }
+      if (move === "lp_open") sched(B.lp.frequency, tm, D, 0, 0.8, 300, 18000, true);
+      break;
+    case "slow_fade": lo(0.34, 0.66); inOut(0.02, 0.52, 0, 0.40, 0.48, 1.0, 0.40, 0.94); break;
+    case "bass_kill":
+      sched(A.lo.gain, tm, D, 0.2, 0.26, 0, KILL); sched(B.lo.gain, tm, D, 0.5, 0.53, KILL, 0); std(); cut(); break;
+    case "echo_blend":
+      lo(0.44, 0.56); std(); sched(A.send.gain, tm, D, 0.45, 0.9, 0, 1);
+      A.g.gain.setValueAtTime(1, tm + 0.9 * D); A.g.gain.linearRampToValueAtTime(0, tm + 0.96 * D); break;
+    default: lo(0.44, 0.56); std(); cut();         // eq_blend y mezcla libre
+  }
+}
+
+function onTrackChange() {
+  const t = S.cur.t;
+  $("n-title").textContent = t.name;
+  $("n-meta").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—");
+  $("t-tot").textContent = fmt(t.info.playEnd);
+  updateNext(); renderLib();
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t.name, artist: "Mezclón", artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
+}
+function updateNext() {
+  $("n-next").textContent = S.nxt ? "Sigue: " + S.nxt.t.name + " · " + MOVES[S.nxt.move].toLowerCase() : "";
+}
+
+function tick() {
+  if (!ctx || !S.cur) return;
+  const now = ctx.currentTime, A = S.cur.d;
+  // pasó la mitad de la mezcla: el que entra pasa a ser el tema actual
+  if (S.nxt && now >= S.nxt.tm + S.nxt.D * 0.5) {
+    S.cur = { t: S.nxt.t, d: S.nxt.deck }; S.nxt = null; S.played.add(S.cur.t.id); S.setN++; onTrackChange();
+  }
+  const D = S.cur.d, pos = posAt(D, now), info = S.cur.t.info;
+  $("bar-i").style.width = clamp(100 * (pos - info.activeStart) / (info.playEnd - info.activeStart), 0, 100) + "%";
+  $("t-cur").textContent = fmt(pos);
+  const mixing = S.nxt && now >= S.nxt.tm; $("art").classList.toggle("mix", !!mixing);
+  $("n-move").textContent = mixing ? MOVES[S.nxt.move] : (S.mixName && now < S.mixNameUntil ? S.mixName : "");
+  if (S.nxt && now >= S.nxt.tm) { S.mixName = MOVES[S.nxt.move]; S.mixNameUntil = S.nxt.tm + S.nxt.D + 4; }
+  if (S.playing && !S.nxt && !S.planning && ctx.state === "running") {
+    const remain = info.playEnd - pos;
+    if (remain < 75 && S.lib.length > 1) plan(false);
+    else if (remain < 0.5) { S.playing = false; $("b-play").textContent = "▶"; }
+  }
+}
+setInterval(tick, 400);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); requestWake(); } });
+
+async function requestWake() {
+  try { if (S.wake && S.playing && "wakeLock" in navigator && !S.wl) { S.wl = await navigator.wakeLock.request("screen"); S.wl.addEventListener("release", () => S.wl = null); } } catch (e) { }
+}
+async function togglePlay() {
+  initAudio();
+  if (!S.cur) { if (!S.lib.length) return toast("Primero agregá canciones"); const t = S.smart ? S.lib[Math.floor(Math.random() * S.lib.length)] : S.lib[0]; return playNow(t); }
+  if (ctx.state === "running") { await ctx.suspend(); S.playing = false; $("b-play").textContent = "▶"; }
+  else { await ctx.resume(); S.playing = true; $("b-play").textContent = "⏸"; requestWake(); }
+}
+async function skip() {
+  if (!S.cur) return;
+  if (S.nxt && ctx.currentTime >= S.nxt.tm) return toast("Ya se está mezclando");
+  if (S.nxt) cancelPlan();
+  if (S.lib.length < 2) return toast("Hace falta otra canción");
+  await plan(true);
+}
+
+// ---------------------------------------------------------------- interfaz
+function showPage(p) {
+  document.querySelectorAll(".page").forEach(e => e.classList.toggle("on", e.id === "p-" + p));
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+}
+async function boot() {
+  cfgLoad();
+  $("ver").textContent = "v" + VERSION;
+  for (const [k, v] of Object.entries(PROFILES)) { const o = document.createElement("option"); o.value = k; o.textContent = v[0]; $("s-genre").appendChild(o); }
+  $("s-genre").value = S.genre; $("s-arc").value = S.arc; $("c-smart").checked = S.smart; $("c-harm").checked = S.harm; $("c-wake").checked = S.wake;
+  $("s-genre").onchange = e => { S.genre = e.target.value; cfgSave(); }; $("s-arc").onchange = e => { S.arc = e.target.value; cfgSave(); };
+  $("c-smart").onchange = e => { S.smart = e.target.checked; cfgSave(); }; $("c-harm").onchange = e => { S.harm = e.target.checked; cfgSave(); };
+  $("c-wake").onchange = e => { S.wake = e.target.checked; cfgSave(); if (!S.wake && S.wl) S.wl.release(); };
+  document.querySelectorAll("nav button").forEach(b => b.onclick = () => showPage(b.dataset.p));
+  $("f-files").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+  $("f-dir").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+  $("b-play").onclick = togglePlay; $("b-skip").onclick = skip;
+  $("b-clear").onclick = async () => { if (confirm("¿Borrar toda la música guardada en este teléfono?")) { if (S.cur) { killDeck(S.cur.d); S.cur = null; } await DB.clear(); S.lib = []; renderLib(); storageInfo(); } };
+  const net = () => $("net").textContent = navigator.onLine ? "en línea" : "sin internet";
+  addEventListener("online", net); addEventListener("offline", net); net();
+  if ("mediaSession" in navigator) { navigator.mediaSession.setActionHandler("play", togglePlay); navigator.mediaSession.setActionHandler("pause", togglePlay); navigator.mediaSession.setActionHandler("nexttrack", skip); }
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
+  try { await DB.open(); S.lib = (await DB.all()).sort((a, b) => a.added - b.added); } catch (e) { toast("No pude abrir el almacenamiento del teléfono"); }
+  renderLib(); storageInfo();
+  registerSW();
+  window.__mm = { S, plan, tick, addFiles, playNow, skip, posAt, get ctx() { return ctx; }, get master() { return master; } };
+}
+
+// ---------------------------------------------------------------- actualizaciones (PWA)
+function registerSW() {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+    const offer = w => { const e = $("toast"); e.textContent = "Hay una versión nueva: tocá acá para actualizar"; e.hidden = false; e.onclick = () => w.postMessage("skip"); };
+    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+    reg.addEventListener("updatefound", () => { const w = reg.installing; w && w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) offer(w); }); });
+    $("b-upd").onclick = async () => { try { await reg.update(); toast(reg.waiting || reg.installing ? "Descargando la nueva versión…" : "Ya tenés la última versión"); } catch (e) { toast("No pude buscar (¿sin internet?)"); } };
+    setInterval(() => reg.update().catch(() => { }), 3600e3);
+  }).catch(() => { });
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded && !S.playing) { reloaded = true; location.reload(); } else if (!reloaded) toast("Versión nueva lista: se aplica al reabrir"); });
+}
+boot();
