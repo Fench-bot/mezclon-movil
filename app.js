@@ -21,9 +21,12 @@ const PROFILES = {
   rock: ["Rock", { eq_blend: 4, bass_swap: 2, filter_blend: 2, echo_blend: 1 }, false],
   pop: ["Pop", { eq_blend: 4, filter_blend: 2, lp_open: 2, quick_swap: 1, echo_blend: 1 }, false],
   reggaeton: ["Reggaetón", { bass_swap: 4, quick_swap: 3, eq_blend: 2, filter_blend: 1, echo_blend: 1 }, false],
+  techengue: ["Techengue", { bass_swap: 4, quick_swap: 3, eq_blend: 2, bass_kill: 1, echo_blend: 1 }, false],
+  hiphop: ["Hip hop / Trap", { quick_swap: 3, eq_blend: 3, bass_swap: 2, echo_blend: 2 }, false],
+  cuarteto: ["Cuarteto", { eq_blend: 4, quick_swap: 3, bass_swap: 2, filter_blend: 1 }, false],
   electronica: ["Electrónica", { eq_blend: 4, bass_swap: 3, filter_blend: 2, lp_open: 2, bass_kill: 2, echo_blend: 1 }, false],
 };
-const LIMIT = 0.05, MIX_BEATS = 16, FRAC_PLAY = 0.85;
+const LIMIT = 0.05;
 
 // ---------------------------------------------------------------- tonalidad y energía (igual que en la PC)
 function keyCost(a, b, ca = 1, cb = 1) {
@@ -44,40 +47,58 @@ const DB = {
   db: null,
   open() {
     return new Promise((res, rej) => {
-      const r = indexedDB.open("mezclon-movil", 1);
-      r.onupgradeneeded = () => r.result.createObjectStore("tracks", { keyPath: "id" });
+      const r = indexedDB.open("mezclon-movil", 2);
+      r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains("tracks")) db.createObjectStore("tracks", { keyPath: "id" }); if (!db.objectStoreNames.contains("lists")) db.createObjectStore("lists", { keyPath: "id" }); };
       r.onsuccess = () => { DB.db = r.result; res(); }; r.onerror = () => rej(r.error);
     });
   },
-  tx(mode, fn) { return new Promise((res, rej) => { const t = DB.db.transaction("tracks", mode), s = t.objectStore("tracks"); const q = fn(s); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); },
+  tx(mode, fn, store = "tracks") { return new Promise((res, rej) => { const t = DB.db.transaction(store, mode), s = t.objectStore(store); const q = fn(s); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); },
   all() { return DB.tx("readonly", s => s.getAll()); },
   put(o) { return DB.tx("readwrite", s => s.put(o)); },
   del(id) { return DB.tx("readwrite", s => s.delete(id)); },
   clear() { return DB.tx("readwrite", s => s.clear()); },
+  lists() { return DB.tx("readonly", s => s.getAll(), "lists"); },
+  putList(o) { return DB.tx("readwrite", s => s.put(o), "lists"); },
+  delList(id) { return DB.tx("readwrite", s => s.delete(id), "lists"); },
+  clearLists() { return DB.tx("readwrite", s => s.clear(), "lists"); },
 };
 
 // ---------------------------------------------------------------- estado
 const S = {
-  lib: [], genre: "general", arc: "ola", smart: true, harm: true, wake: true,
+  lib: [], lists: [], listId: "", sel: new Set(),
+  genre: "general", arc: "ola", smart: true, harm: true, wake: true,
+  maxTracks: 500, beats: 16, frac: 0.85, off: [], eq: [0, 0, 0], vol: 0.9,
   playing: false, played: new Set(), setN: 0, cur: null, nxt: null, planning: false, wl: null,
 };
 const cfgLoad = () => { try { Object.assign(S, JSON.parse(localStorage.getItem("mm-cfg") || "{}")); } catch (e) { } };
-const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake })); } catch (e) { } };
+const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake, maxTracks: S.maxTracks, beats: S.beats, frac: S.frac, off: S.off, eq: S.eq, vol: S.vol })); } catch (e) { } };
 
 // ---------------------------------------------------------------- audio
-let ctx, master, echoIn, echoDelay;
+let ctx, master, echoIn, echoDelay, eqN = [], volN, keepEl, actx;
 function initAudio() {
   if (ctx) return;
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });
-  master = ctx.createGain();
+  master = ctx.createGain();                              // entrada de la cadena (también sirve para la pausa suave)
+  const mk = (type, fr, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = fr; n.Q.value = q; return n; };
+  eqN = [mk("lowshelf", 120, 0.7), mk("peaking", 1000, 0.6), mk("highshelf", 5000, 0.7)];
+  volN = ctx.createGain();
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -4; comp.knee.value = 0; comp.ratio.value = 20; comp.attack.value = 0.003; comp.release.value = 0.25;
-  master.connect(comp); comp.connect(ctx.destination);
+  master.connect(eqN[0]); eqN[0].connect(eqN[1]); eqN[1].connect(eqN[2]); eqN[2].connect(volN); volN.connect(comp);
+  applySound();
+  // La salida va por un <audio>: así el sistema lo trata como reproducción de música y no la corta al apagar la pantalla
+  try {
+    const sd = ctx.createMediaStreamDestination(); comp.connect(sd);
+    keepEl = document.createElement("audio"); keepEl.srcObject = sd.stream; keepEl.setAttribute("playsinline", ""); keepEl.style.display = "none"; document.body.appendChild(keepEl);
+    const p = keepEl.play(); if (p && p.catch) p.catch(() => { comp.connect(ctx.destination); keepEl = null; });
+  } catch (e) { comp.connect(ctx.destination); keepEl = null; }
   echoIn = ctx.createGain(); echoDelay = ctx.createDelay(3); echoDelay.delayTime.value = 0.4;
   const fb = ctx.createGain(); fb.gain.value = 0.55;
   const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200;
   echoIn.connect(echoDelay); echoDelay.connect(lp); lp.connect(fb); fb.connect(echoDelay); lp.connect(master);
+  ctx.onstatechange = () => { if (ctx.state === "interrupted" || (ctx.state === "suspended" && S.playing && !S.userPaused)) ctx.resume().catch(() => { }); };
 }
+function applySound() { if (!ctx) return; eqN.forEach((n, i) => n.gain.value = S.eq[i]); volN.gain.value = S.vol * S.vol; }
 
 const worker = new Worker("analysis.js");
 let wid = 0; const wpend = new Map();
@@ -88,47 +109,76 @@ async function decodeBlob(blob) {
   return await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(rej); });
 }
 async function analyzeBlob(blob) {
-  const buf = await decodeBlob(blob);
-  const dur = buf.duration;
-  const off = new OfflineAudioContext(1, Math.ceil(dur * 11025), 11025);
-  const s = off.createBufferSource(); s.buffer = buf; s.connect(off.destination); s.start();
-  const mono = (await off.startRendering()).getChannelData(0);
+  // se decodifica directamente a 11025 Hz (4 veces menos memoria que a 44100): aguanta listas largas en celulares justos
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 11025 });
+  const ab = await blob.arrayBuffer();
+  const buf = await new Promise((res, rej) => { const p = actx.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(rej); });
+  const dur = buf.duration, n = buf.length, mono = new Float32Array(n);
+  for (let c = 0; c < buf.numberOfChannels; c++) { const ch = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += ch[i] / buf.numberOfChannels; }
   const id = ++wid;
   return new Promise((res, rej) => { wpend.set(id, { res, rej }); worker.postMessage({ id, y: mono, dur }, [mono.buffer]); });
 }
 
 // ---------------------------------------------------------------- biblioteca
+const activeLib = () => { const l = S.lists.find(x => x.id === S.listId); return l ? S.lib.filter(t => l.ids.includes(t.id)) : S.lib; };
 async function addFiles(files) {
   initAudio();
-  const list = [...files].filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus|wma)$/i.test(f.name));
+  const list = [...files].filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus|wma|weba)$/i.test(f.name) || !f.type);
   if (!list.length) return toast("No encontré canciones en lo que elegiste");
   const busy = $("busy"); busy.hidden = false;
-  let ok = 0, bad = 0, i = 0;
+  let ok = 0, dup = 0, bad = [], over = 0, i = 0;
   for (const f of list) {
     i++; busy.textContent = "Analizando " + i + " de " + list.length + ": " + cleanName(f.name);
-    if (S.lib.some(t => t.size === f.size && t.name === cleanName(f.name))) continue;
+    if (S.lib.some(t => t.size === f.size && t.name === cleanName(f.name))) { dup++; continue; }
+    if (S.maxTracks && S.lib.length >= S.maxTracks) { over = list.length - i + 1; break; }
+    let info = null, err = "";
+    for (let tr = 0; tr < 2 && !info; tr++) { try { info = await analyzeBlob(f); } catch (e) { err = String(e && e.message || e); await new Promise(r => setTimeout(r, 150)); } }
+    if (!info) { bad.push(cleanName(f.name) + " (" + err.slice(0, 60) + ")"); console.warn(f.name, err); continue; }
     try {
-      const info = await analyzeBlob(f);
       const t = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), name: cleanName(f.name), size: f.size, blob: f, info, added: Date.now() };
       await DB.put(t); S.lib.push(t); ok++; renderLib();
-    } catch (e) { bad++; console.warn(f.name, e); }
+    } catch (e) { bad.push(cleanName(f.name) + " (no se pudo guardar: " + String(e && e.message || e).slice(0, 50) + ")"); }
   }
   busy.hidden = true;
-  toast(ok + " canciones agregadas" + (bad ? " · " + bad + " no se pudieron leer" : ""));
+  let msg = ok + " canciones agregadas"; if (dup) msg += " · " + dup + " ya estaban"; if (bad.length) msg += " · " + bad.length + " con error"; if (over) msg += " · " + over + " sin agregar: llegaste al máximo de " + S.maxTracks + " (se cambia en Ajustes)";
+  toast(msg, 7000);
+  if (bad.length) showLog("No se pudieron agregar:\n" + bad.join("\n"));
   storageInfo();
 }
+function showLog(t) { const b = $("busy"); b.hidden = false; b.style.whiteSpace = "pre-wrap"; b.textContent = t; b.onclick = () => { b.hidden = true; b.onclick = null; }; }
 function renderLib() {
   const ul = $("lib"); ul.innerHTML = "";
-  $("empty").hidden = S.lib.length > 0;
-  for (const t of S.lib) {
+  const lib = activeLib(); $("empty").hidden = S.lib.length > 0;
+  $("lcount").textContent = lib.length + (lib.length === 1 ? " canción" : " canciones");
+  const sel = $("s-list"); sel.innerHTML = ""; const o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Toda la música"; sel.appendChild(o0);
+  for (const l of S.lists) { const o = document.createElement("option"); o.value = l.id; o.textContent = l.name + " (" + l.ids.length + ")"; sel.appendChild(o); }
+  sel.value = S.listId;
+  for (const t of lib) {
     const li = document.createElement("li"); if (S.cur && S.cur.t === t) li.className = "cur";
-    li.innerHTML = '<div class="tx"><div class="tt"></div><div class="mm"></div></div><button aria-label="Quitar">✕</button>';
+    li.innerHTML = '<input type="checkbox" aria-label="Elegir"><div class="tx"><div class="tt"></div><div class="mm"></div></div><button aria-label="Quitar">✕</button>';
+    const cb = li.querySelector("input"); cb.checked = S.sel.has(t.id); cb.onchange = () => { cb.checked ? S.sel.add(t.id) : S.sel.delete(t.id); };
     li.querySelector(".tt").textContent = t.name;
     li.querySelector(".mm").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—") + " · " + fmt(t.info.playEnd - t.info.activeStart);
     li.querySelector(".tx").onclick = () => playNow(t);
-    li.querySelector("button").onclick = async ev => { ev.stopPropagation(); if (S.cur && S.cur.t === t) return toast("Está sonando"); await DB.del(t.id); S.lib = S.lib.filter(x => x !== t); renderLib(); storageInfo(); };
+    li.querySelector("button").onclick = async ev => {
+      ev.stopPropagation(); if (S.cur && S.cur.t === t) return toast("Está sonando");
+      await DB.del(t.id); S.lib = S.lib.filter(x => x !== t); S.sel.delete(t.id);
+      for (const l of S.lists) if (l.ids.includes(t.id)) { l.ids = l.ids.filter(x => x !== t.id); await DB.putList(l); }
+      renderLib(); storageInfo();
+    };
     ul.appendChild(li);
   }
+}
+async function saveList() {
+  const ids = S.sel.size ? [...S.sel] : activeLib().map(t => t.id);
+  if (!ids.length) return toast("No hay canciones para guardar");
+  const name = (prompt("Nombre de la lista (" + ids.length + " canciones):", "Mi lista") || "").trim(); if (!name) return;
+  const l = { id: "l" + Date.now(), name, ids }; await DB.putList(l); S.lists.push(l); S.listId = l.id; S.sel.clear(); renderLib(); toast("Lista «" + name + "» guardada");
+}
+async function deleteList() {
+  const l = S.lists.find(x => x.id === S.listId); if (!l) return toast("Elegí una lista para borrarla (las canciones no se borran)");
+  if (!confirm("¿Borrar la lista «" + l.name + "»? Las canciones quedan guardadas.")) return;
+  await DB.delList(l.id); S.lists = S.lists.filter(x => x !== l); S.listId = ""; renderLib();
 }
 async function storageInfo() {
   try { const e = await navigator.storage.estimate(); $("storage").textContent = "Guardado en el teléfono: " + (e.usage / 1048576).toFixed(0) + " MB de ~" + (e.quota / 1073741824).toFixed(1) + " GB disponibles."; } catch (e) { }
@@ -163,8 +213,9 @@ function sched(param, tm, D, p0, p1, v0, v1, geo) {
 const KILL = -40, LOWMID = -30;
 
 function chooseMove(prof, kc, en, ok, last) {
-  const w = {}; for (const [m, x] of Object.entries(PROFILES[prof][1])) w[m] = x;
+  const w = {}; for (const [m, x] of Object.entries(PROFILES[prof][1])) if (!S.off.includes(m)) w[m] = x;
   if (!ok) return "free_blend";
+  if (!Object.keys(w).length) w.eq_blend = 1;
   const mul = (ns, f) => ns.forEach(n => { if (w[n]) w[n] *= f; });
   if (kc >= 0.7) { mul(["filter_blend", "lp_open", "quick_swap"], 1.8); mul(["eq_blend", "slow_fade"], 0.4); mul(["bass_kill"], 1.6); } else if (kc <= 0.1) mul(["eq_blend", "slow_fade"], 1.3);
   if (en > 0.25) { mul(["lp_open", "bass_swap"], 1.4); mul(["slow_fade"], 0.6); } else if (en < -0.25) { mul(["slow_fade", "eq_blend"], 1.4); mul(["quick_swap"], 0.6); }
@@ -176,11 +227,11 @@ function chooseMove(prof, kc, en, ok, last) {
 
 // ---------------------------------------------------------------- reproducción
 function pickNext(A) {
-  const pool = S.lib.filter(t => t !== A.t && !S.played.has(t.id));
-  let c = pool; if (!c.length) { S.played.clear(); S.played.add(A.t.id); c = S.lib.filter(t => t !== A.t); }
+  const L = activeLib(), pool = L.filter(t => t !== A.t && !S.played.has(t.id));
+  let c = pool; if (!c.length) { S.played.clear(); S.played.add(A.t.id); c = L.filter(t => t !== A.t); }
   if (!c.length) return null;
-  if (!S.smart) return S.lib[(S.lib.indexOf(A.t) + 1) % S.lib.length];
-  const en = S.lib.map(t => t.info.energy).sort((a, b) => a - b), pct = t => (en.filter(x => x < t.info.energy).length + 0.5) / en.length;
+  if (!S.smart) return L[(L.indexOf(A.t) + 1) % L.length] || c[0];
+  const en = L.map(t => t.info.energy).sort((a, b) => a - b), pct = t => (en.filter(x => x < t.info.energy).length + 0.5) / en.length;
   const tgt = arcTarget(S.arc, S.setN), melodic = PROFILES[S.genre][2];
   const cost = t => {
     const a = A.t.info, b = t.info;
@@ -195,19 +246,19 @@ function pickNext(A) {
   return top[Math.floor(Math.random() * top.length)][1];
 }
 
-async function startFirst(t) {
+async function startFirst(t, from) {
   initAudio(); await ctx.resume();
   const buf = await decodeBlob(t.blob);
   const d = mkDeck(t, buf); d.g.gain.value = 1;
-  d.t0 = ctx.currentTime + 0.2; d.o = t.info.cue; d.rate = 1;
+  d.t0 = ctx.currentTime + 0.2; d.o = from && from > t.info.cue && from < t.info.playEnd - 5 ? from : t.info.cue; d.rate = 1;
   d.src.start(d.t0, d.o);
   S.cur = { t, d }; S.nxt = null; S.played.add(t.id); S.setN++; S.playing = true; S.lastMove = null;
   onTrackChange(); requestWake();
 }
-async function playNow(t) {
+async function playNow(t, from) {
   if (S.cur) { killDeck(S.cur.d); if (S.nxt) cancelPlan(); S.cur = null; }
   $("b-play").textContent = "⏸"; showPage("suena");
-  try { await startFirst(t); } catch (e) { toast("No pude reproducir esa canción"); console.error(e); }
+  S.userPaused = false; try { await startFirst(t, from); } catch (e) { toast("No pude reproducir esa canción"); console.error(e); }
 }
 
 function cancelPlan() {
@@ -235,7 +286,7 @@ async function plan(immediate) {
     const ok = Math.abs(best - 1) <= LIMIT && ia.conf >= 0.25 && ib.conf >= 0.25;
     const kc = keyCost(ia.key, ib.key, ia.keyConf, ib.keyConf), en = (ib.energy - ia.energy) / (ia.energy + 1e-9);
     let move = chooseMove(S.genre, kc, en, ok, S.lastMove);
-    let beats = move === "quick_swap" ? 8 : move === "slow_fade" ? 24 : MIX_BEATS;
+    let beats = move === "quick_swap" ? Math.max(4, S.beats / 2) : move === "slow_fade" ? S.beats * 1.5 : S.beats;
     if (kc >= 0.7 && beats > 8) beats = 8;
     const pos = posAt(A, now), span = ia.playEnd - ia.cue;
     let D = move === "free_blend" ? 10 : beats * P;
@@ -244,10 +295,10 @@ async function plan(immediate) {
       move = ok ? "eq_blend" : "free_blend"; beats = 8; D = move === "free_blend" ? 6 : beats * P;
       mixSrc = ia.cue + Math.ceil((pos + 2.5 - ia.cue) / P) * P;
     } else {
-      let k = Math.floor((FRAC_PLAY * span) / P / 16) * 16;
+      let k = Math.floor((S.frac * span) / P / 16) * 16;
       mixSrc = ia.cue + k * P;
       while (mixSrc + D > ia.playEnd - 0.5 && k > 0) { k -= 16; mixSrc = ia.cue + k * P; }
-      if (ia.conf < 0.25) mixSrc = Math.max(pos + 2, ia.cue + FRAC_PLAY * span - D);
+      if (ia.conf < 0.25) mixSrc = Math.max(pos + 2, ia.cue + S.frac * span - D);
       if (mixSrc < pos + 2) mixSrc = pos + 2.5;
     }
     mixSrc = Math.min(mixSrc, ia.playEnd - D - 0.3);
@@ -321,29 +372,49 @@ function tick() {
   const mixing = S.nxt && now >= S.nxt.tm; $("art").classList.toggle("mix", !!mixing);
   $("n-move").textContent = mixing ? MOVES[S.nxt.move] : (S.mixName && now < S.mixNameUntil ? S.mixName : "");
   if (S.nxt && now >= S.nxt.tm) { S.mixName = MOVES[S.nxt.move]; S.mixNameUntil = S.nxt.tm + S.nxt.D + 4; }
+  if ("mediaSession" in navigator) navigator.mediaSession.playbackState = S.playing ? "playing" : "paused";
   if (S.playing && !S.nxt && !S.planning && ctx.state === "running") {
     const remain = info.playEnd - pos;
-    if (remain < 75 && S.lib.length > 1) plan(false);
+    if (remain < 120 && activeLib().length > 1) plan(false);
     else if (remain < 0.5) { S.playing = false; $("b-play").textContent = "▶"; }
   }
 }
 setInterval(tick, 400);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); requestWake(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); requestWake(); } if (ctx && S.playing && !S.userPaused && ctx.state !== "running") ctx.resume().catch(() => { }); if (keepEl && S.playing && keepEl.paused) keepEl.play().catch(() => { }); });
 
 async function requestWake() {
   try { if (S.wake && S.playing && "wakeLock" in navigator && !S.wl) { S.wl = await navigator.wakeLock.request("screen"); S.wl.addEventListener("release", () => S.wl = null); } } catch (e) { }
 }
 async function togglePlay() {
   initAudio();
-  if (!S.cur) { if (!S.lib.length) return toast("Primero agregá canciones"); const t = S.smart ? S.lib[Math.floor(Math.random() * S.lib.length)] : S.lib[0]; return playNow(t); }
-  if (ctx.state === "running") { await ctx.suspend(); S.playing = false; $("b-play").textContent = "▶"; }
-  else { await ctx.resume(); S.playing = true; $("b-play").textContent = "⏸"; requestWake(); }
+  if (!S.cur) { const L = activeLib(); if (!L.length) return toast("Primero agregá canciones"); return playNow(S.smart ? L[Math.floor(Math.random() * L.length)] : L[0]); }
+  if (ctx.state === "running") {
+    S.userPaused = true; S.playing = false; $("b-play").textContent = "▶";
+    master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(master.gain.value, ctx.currentTime); master.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.35);
+    setTimeout(() => { if (S.userPaused) ctx.suspend(); }, 400); saveResume();
+  } else {
+    S.userPaused = false; await ctx.resume(); S.playing = true; $("b-play").textContent = "⏸"; requestWake();
+    master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(0, ctx.currentTime); master.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.35);
+  }
+}
+function saveResume() {
+  if (!S.cur || !ctx) return;
+  try { localStorage.setItem("mm-resume", JSON.stringify({ id: S.cur.t.id, pos: posAt(S.cur.d, ctx.currentTime), played: [...S.played], setN: S.setN, list: S.listId })); } catch (e) { }
+}
+setInterval(() => { if (S.playing) saveResume(); }, 5000);
+function showResume() {
+  try {
+    const r = JSON.parse(localStorage.getItem("mm-resume") || "null"); if (!r) return;
+    const t = S.lib.find(x => x.id === r.id); if (!t) return;
+    const b = $("b-resume"); b.hidden = false; b.textContent = "Retomar: " + t.name + " (" + fmt(r.pos) + ")";
+    b.onclick = () => { b.hidden = true; S.played = new Set(r.played || []); S.setN = r.setN || 0; if (r.list && S.lists.some(l => l.id === r.list)) S.listId = r.list; $("b-play").textContent = "⏸"; playNow(t, r.pos); };
+  } catch (e) { }
 }
 async function skip() {
   if (!S.cur) return;
   if (S.nxt && ctx.currentTime >= S.nxt.tm) return toast("Ya se está mezclando");
   if (S.nxt) cancelPlan();
-  if (S.lib.length < 2) return toast("Hace falta otra canción");
+  if (activeLib().length < 2) return toast("Hace falta otra canción");
   await plan(true);
 }
 
@@ -364,15 +435,24 @@ async function boot() {
   $("f-files").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
   $("f-dir").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
   $("b-play").onclick = togglePlay; $("b-skip").onclick = skip;
-  $("b-clear").onclick = async () => { if (confirm("¿Borrar toda la música guardada en este teléfono?")) { if (S.cur) { killDeck(S.cur.d); S.cur = null; } await DB.clear(); S.lib = []; renderLib(); storageInfo(); } };
+  $("b-savelist").onclick = saveList; $("b-dellist").onclick = deleteList;
+  $("s-list").onchange = e => { S.listId = e.target.value; S.sel.clear(); renderLib(); };
+  $("s-beats").value = String(S.beats); $("s-beats").onchange = e => { S.beats = +e.target.value; cfgSave(); };
+  $("s-frac").value = String(S.frac); $("s-frac").onchange = e => { S.frac = +e.target.value; cfgSave(); };
+  $("s-max").value = String(S.maxTracks); $("s-max").onchange = e => { S.maxTracks = +e.target.value; cfgSave(); };
+  for (const [k, nm] of Object.entries(MOVES)) { if (k === "free_blend") continue; const l = document.createElement("label"); l.innerHTML = '<input type="checkbox"> <span></span>'; l.querySelector("span").textContent = nm.charAt(0) + nm.slice(1).toLowerCase(); const cb = l.querySelector("input"); cb.checked = !S.off.includes(k); cb.onchange = () => { S.off = S.off.filter(x => x !== k); if (!cb.checked) S.off.push(k); cfgSave(); }; $("moves").appendChild(l); }
+  const vol = $("r-vol"); vol.value = S.vol; vol.oninput = () => { S.vol = +vol.value; applySound(); cfgSave(); };
+  for (let i = 0; i < 3; i++) { const r = $("e-" + i); r.value = S.eq[i]; $("ev-" + i).textContent = S.eq[i] + " dB"; r.oninput = () => { S.eq[i] = +r.value; $("ev-" + i).textContent = r.value + " dB"; applySound(); cfgSave(); }; }
+  $("b-eq0").onclick = () => { S.eq = [0, 0, 0]; for (let i = 0; i < 3; i++) { $("e-" + i).value = 0; $("ev-" + i).textContent = "0 dB"; } applySound(); cfgSave(); };
+  $("b-clear").onclick = async () => { if (confirm("¿Borrar toda la música guardada en este teléfono?")) { if (S.cur) { killDeck(S.cur.d); S.cur = null; } await DB.clear(); await DB.clearLists(); S.lib = []; S.lists = []; S.listId = ""; S.sel.clear(); renderLib(); storageInfo(); } };
   const net = () => $("net").textContent = navigator.onLine ? "en línea" : "sin internet";
   addEventListener("online", net); addEventListener("offline", net); net();
   if ("mediaSession" in navigator) { navigator.mediaSession.setActionHandler("play", togglePlay); navigator.mediaSession.setActionHandler("pause", togglePlay); navigator.mediaSession.setActionHandler("nexttrack", skip); }
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
-  try { await DB.open(); S.lib = (await DB.all()).sort((a, b) => a.added - b.added); } catch (e) { toast("No pude abrir el almacenamiento del teléfono"); }
-  renderLib(); storageInfo();
+  try { await DB.open(); S.lib = (await DB.all()).sort((a, b) => a.added - b.added); S.lists = await DB.lists(); } catch (e) { toast("No pude abrir el almacenamiento del teléfono"); }
+  renderLib(); storageInfo(); showResume();
   registerSW();
-  window.__mm = { S, plan, tick, addFiles, playNow, skip, posAt, get ctx() { return ctx; }, get master() { return master; } };
+  window.__mm = { S, activeLib, plan, tick, addFiles, playNow, skip, posAt, get ctx() { return ctx; }, get master() { return master; } };
 }
 
 // ---------------------------------------------------------------- actualizaciones (PWA)

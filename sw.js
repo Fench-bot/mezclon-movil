@@ -1,7 +1,7 @@
 importScripts("version.js");
 const CACHE = "mezclon-movil-" + VERSION;
 const ASSETS = ["./", "index.html", "style.css", "app.js", "analysis.js", "version.js", "manifest.json",
-  "icons/icon-192.png", "icons/icon-512.png", "fonts/Anton-Regular.ttf", "fonts/DMSans.ttf"];
+  "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-180.png", "icons/logo-96.png", "fonts/Anton-Regular.ttf", "fonts/DMSans.ttf"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(a => new Request(a, { cache: "reload" }))))));
 self.addEventListener("activate", e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("mezclon-movil-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

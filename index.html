@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080a10">
+<meta name="theme-color" content="#101218">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Mezclón Móvil</title>
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><h1>MEZCLÓN</h1><span id="ver"></span><span id="net"></span></header>
+<header><img src="icons/logo-96.png" alt="" width="34" height="34"><h1>MEZCLÓN</h1><span class="tag">MÓVIL</span><span id="ver"></span><span id="net"></span></header>
 <div id="toast" hidden></div>
 
 <main>
@@ -21,6 +22,12 @@
       <label class="btn pri">+ Canciones<input id="f-files" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus,.aac" multiple hidden></label>
       <label class="btn">+ Carpeta<input id="f-dir" type="file" webkitdirectory multiple hidden></label>
     </div>
+    <div class="row sm">
+      <select id="s-list" aria-label="Lista"></select>
+      <button id="b-savelist" class="btn">Guardar lista</button>
+      <button id="b-dellist" class="btn">Borrar lista</button>
+    </div>
+    <div class="note"><span id="lcount"></span> · tildá canciones para guardarlas como lista (sin tildar guarda todas)</div>
     <div class="note" id="yt">Links de YouTube: el celular no puede bajarlos solo. Bajalos con Mezclón en la PC y pasá la carpeta de música al celular.</div>
     <div id="busy" hidden></div>
     <ul id="lib"></ul>
@@ -29,7 +36,7 @@
 
   <section id="p-suena" class="page">
     <div id="now">
-      <div id="art">♪</div>
+      <div id="art"><img src="icons/icon-512.png" alt=""></div>
       <h2 id="n-title">Nada sonando</h2>
       <div id="n-meta"></div>
       <div id="n-move"></div>
@@ -37,6 +44,8 @@
       <div id="n-time"><span id="t-cur">0:00</span><span id="t-tot">0:00</span></div>
       <div id="n-next"></div>
     </div>
+    <button id="b-resume" class="btn pri" hidden></button>
+    <label class="opt vol">Volumen <input id="r-vol" type="range" min="0" max="1" step="0.01"></label>
     <div class="ctl">
       <button id="b-play" class="big">▶</button>
       <button id="b-skip" class="btn">Mezclar ya ⏭</button>
@@ -44,13 +53,28 @@
   </section>
 
   <section id="p-ajustes" class="page">
+    <h3>Mezcla</h3>
     <label class="opt">Género
       <select id="s-genre"></select></label>
     <label class="opt">Curva de energía
       <select id="s-arc"><option value="ola">Ola (sube y baja)</option><option value="subida">Subida (de menos a más)</option><option value="pico">Pico (arriba y se mantiene)</option><option value="off">Sin curva</option></select></label>
+    <label class="opt">Duración de la mezcla
+      <select id="s-beats"><option value="8">Corta (~4-5 s)</option><option value="16">Normal (~8-10 s)</option><option value="32">Larga (~15-20 s)</option></select></label>
+    <label class="opt">Cuánto suena cada tema antes de mezclar
+      <select id="s-frac"><option value="0.7">Dos tercios (70 %)</option><option value="0.85">Casi completo (85 %)</option><option value="0.92">Casi todo (92 %)</option></select></label>
+    <div class="opt">Técnicas de mezcla que puede usar<div id="moves"></div></div>
     <label class="opt chk"><input id="c-smart" type="checkbox" checked> Elegir el siguiente por tempo y tonalidad (si no, orden de lista)</label>
     <label class="opt chk"><input id="c-harm" type="checkbox" checked> Combinar tonalidades</label>
     <label class="opt chk"><input id="c-wake" type="checkbox" checked> Mantener la pantalla encendida mientras suena</label>
+    <h3>Sonido</h3>
+    <div class="opt">Ecualizador general
+      <div class="eq"><span>Graves</span><input type="range" id="e-0" min="-12" max="12" step="1"><b id="ev-0">0</b></div>
+      <div class="eq"><span>Medios</span><input type="range" id="e-1" min="-12" max="12" step="1"><b id="ev-1">0</b></div>
+      <div class="eq"><span>Agudos</span><input type="range" id="e-2" min="-12" max="12" step="1"><b id="ev-2">0</b></div>
+      <button id="b-eq0" class="btn">Restablecer</button></div>
+    <h3>Biblioteca</h3>
+    <label class="opt">Máximo de canciones guardadas
+      <select id="s-max"><option value="100">100</option><option value="300">300</option><option value="500">500</option><option value="1000">1000</option><option value="0">Sin límite</option></select></label>
     <button id="b-upd" class="btn">Buscar actualización</button>
     <button id="b-clear" class="btn warn">Borrar toda la música guardada</button>
     <p class="note" id="storage"></p>
