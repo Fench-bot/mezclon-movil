@@ -123,8 +123,11 @@ async function analyzeBlob(blob) {
 const activeLib = () => { const l = S.lists.find(x => x.id === S.listId); return l ? S.lib.filter(t => l.ids.includes(t.id)) : S.lib; };
 async function addFiles(files) {
   initAudio();
-  const list = [...files].filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus|wma|weba)$/i.test(f.name) || !f.type);
-  if (!list.length) return toast("No encontré canciones en lo que elegiste");
+  const all = [...files];
+  // audio y también los que YouTube baja como .webm/.mp4/.mka (el navegador los marca como «video» aunque solo tengan sonido)
+  const isAud = f => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|m4b|aac|flac|wav|aif|aiff|caf|ogg|oga|opus|wma|weba|webm|mka|mp4|3gp)$/i.test(f.name) || !f.type;
+  const list = all.filter(isAud), skipped = all.length - list.length;
+  if (!list.length) return toast("No encontré canciones en lo que elegiste (" + all.length + " archivos)");
   const busy = $("busy"); busy.hidden = false;
   let ok = 0, dup = 0, bad = [], over = 0, i = 0;
   for (const f of list) {
@@ -140,9 +143,9 @@ async function addFiles(files) {
     } catch (e) { bad.push(cleanName(f.name) + " (no se pudo guardar: " + String(e && e.message || e).slice(0, 50) + ")"); }
   }
   busy.hidden = true;
-  let msg = ok + " canciones agregadas"; if (dup) msg += " · " + dup + " ya estaban"; if (bad.length) msg += " · " + bad.length + " con error"; if (over) msg += " · " + over + " sin agregar: llegaste al máximo de " + S.maxTracks + " (se cambia en Ajustes)";
+  let msg = ok + " canciones agregadas"; if (skipped) msg += " · " + skipped + " archivos que no son música"; if (dup) msg += " · " + dup + " ya estaban"; if (bad.length) msg += " · " + bad.length + " con error"; if (over) msg += " · " + over + " sin agregar: llegaste al máximo de " + S.maxTracks + " (se cambia en Ajustes)";
   toast(msg, 7000);
-  if (bad.length) showLog("No se pudieron agregar:\n" + bad.join("\n"));
+  if (bad.length) showLog("No se pudieron agregar (toca para cerrar):\n" + bad.join("\n") + (bad.some(x => /webm|opus/i.test(x)) ? "\n\nSi son .webm, es posible que este iPhone no los pueda leer; convertilos a mp3 o m4a en la PC." : ""));
   storageInfo();
 }
 function showLog(t) { const b = $("busy"); b.hidden = false; b.style.whiteSpace = "pre-wrap"; b.textContent = t; b.onclick = () => { b.hidden = true; b.onclick = null; }; }
