@@ -27,6 +27,10 @@
       <button id="b-savelist" class="btn">Guardar lista</button>
       <button id="b-dellist" class="btn">Borrar lista</button>
     </div>
+    <div class="row sm">
+      <input id="q" type="search" placeholder="Buscar canción…" autocomplete="off">
+      <select id="s-sort" aria-label="Ordenar"><option value="add">Orden de carga</option><option value="name">Nombre A-Z</option><option value="bpm">BPM ↑</option><option value="bpmd">BPM ↓</option><option value="key">Tonalidad</option><option value="en">Energía ↑</option><option value="dur">Duración</option></select>
+    </div>
     <div class="note"><span id="lcount"></span> · tildá canciones para guardarlas como lista (sin tildar guarda todas)</div>
     <div class="note" id="yt">Links de YouTube: el celular no puede bajarlos solo. Bajalos con Mezclón en la PC y pasá la carpeta de música al celular.</div>
     <div id="busy" hidden></div>
@@ -43,8 +47,13 @@
       <div id="bar"><i id="bar-i"></i></div>
       <div id="n-time"><span id="t-cur">0:00</span><span id="t-tot">0:00</span></div>
       <div id="n-next"></div>
+      <canvas id="viz" width="360" height="90"></canvas>
     </div>
     <button id="b-resume" class="btn pri" hidden></button>
+    <div class="row sm"><label class="opt sl">Dormir
+      <select id="s-sleep"><option value="0">Apagado</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option><option value="90">90 min</option></select></label>
+      <button id="b-wrap" class="btn">Resumen del set</button></div>
+    <div id="sleepleft" class="note"></div>
     <label class="opt vol">Volumen <input id="r-vol" type="range" min="0" max="1" step="0.01"></label>
     <div class="ctl">
       <button id="b-play" class="big">▶</button>
@@ -81,6 +90,7 @@
   </section>
 </main>
 
+<div id="wrap" hidden><img id="wrap-img" alt="Resumen del set"><div class="row"><button id="wrap-share" class="btn pri">Compartir / guardar</button><button id="wrap-close" class="btn">Cerrar</button></div></div>
 <nav>
   <button data-p="lista" class="on">Lista</button>
   <button data-p="suena">Sonando</button>

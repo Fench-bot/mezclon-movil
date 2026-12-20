@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (p, a, b) => { const x = clamp((p - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 const fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
-const toast = (t, ms = 3500) => { const e = $("toast"); e.textContent = t; e.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => e.hidden = true, ms); };
+const toast = (t, ms = 3500) => { const e = $("toast"); e.textContent = t; e.hidden = false; e.onclick = () => e.hidden = true; clearTimeout(toast.h); if (ms) toast.h = setTimeout(() => e.hidden = true, ms); };
 const cleanName = n => n.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_]+/g, " ").trim();
 
 // ---------------------------------------------------------------- perfiles (resumen de los de la PC)
@@ -67,14 +67,14 @@ const DB = {
 const S = {
   lib: [], lists: [], listId: "", sel: new Set(),
   genre: "general", arc: "ola", smart: true, harm: true, wake: true,
-  maxTracks: 500, beats: 16, frac: 0.85, off: [], eq: [0, 0, 0], vol: 0.9,
+  q: "", sort: "add", hist: [], playSec: 0, sleepAt: 0, maxTracks: 500, beats: 16, frac: 0.85, off: [], eq: [0, 0, 0], vol: 0.9,
   playing: false, played: new Set(), setN: 0, cur: null, nxt: null, planning: false, wl: null,
 };
 const cfgLoad = () => { try { Object.assign(S, JSON.parse(localStorage.getItem("mm-cfg") || "{}")); } catch (e) { } };
-const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake, maxTracks: S.maxTracks, beats: S.beats, frac: S.frac, off: S.off, eq: S.eq, vol: S.vol })); } catch (e) { } };
+const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake, sort: S.sort, maxTracks: S.maxTracks, beats: S.beats, frac: S.frac, off: S.off, eq: S.eq, vol: S.vol })); } catch (e) { } };
 
 // ---------------------------------------------------------------- audio
-let ctx, master, echoIn, echoDelay, eqN = [], volN, keepEl, actx;
+let ctx, master, echoIn, echoDelay, eqN = [], volN, keepEl, actx, ana, anaData;
 function initAudio() {
   if (ctx) return;
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });
@@ -84,6 +84,7 @@ function initAudio() {
   volN = ctx.createGain();
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -4; comp.knee.value = 0; comp.ratio.value = 20; comp.attack.value = 0.003; comp.release.value = 0.25;
+  ana = ctx.createAnalyser(); ana.fftSize = 256; ana.smoothingTimeConstant = 0.8; anaData = new Uint8Array(ana.frequencyBinCount); comp.connect(ana);
   master.connect(eqN[0]); eqN[0].connect(eqN[1]); eqN[1].connect(eqN[2]); eqN[2].connect(volN); volN.connect(comp);
   applySound();
   // La salida va por un <audio>: así el sistema lo trata como reproducción de música y no la corta al apagar la pantalla
@@ -121,6 +122,15 @@ async function analyzeBlob(blob) {
 
 // ---------------------------------------------------------------- biblioteca
 const activeLib = () => { const l = S.lists.find(x => x.id === S.listId); return l ? S.lib.filter(t => l.ids.includes(t.id)) : S.lib; };
+const keyNum = k => k ? parseInt(k) * 2 + (k.slice(-1) === "B" ? 1 : 0) : 99;
+function visibleLib() {
+  const q = S.q.trim().toLowerCase();
+  let l = activeLib().filter(t => !q || t.name.toLowerCase().includes(q));
+  const f = { name: (a, b) => a.name.localeCompare(b.name), bpm: (a, b) => a.info.bpm - b.info.bpm, bpmd: (a, b) => b.info.bpm - a.info.bpm,
+    key: (a, b) => keyNum(a.info.key) - keyNum(b.info.key) || a.info.bpm - b.info.bpm, en: (a, b) => a.info.energy - b.info.energy,
+    dur: (a, b) => (a.info.playEnd - a.info.activeStart) - (b.info.playEnd - b.info.activeStart) }[S.sort];
+  return f ? [...l].sort(f) : l;
+}
 async function addFiles(files) {
   initAudio();
   const all = [...files];
@@ -151,8 +161,8 @@ async function addFiles(files) {
 function showLog(t) { const b = $("busy"); b.hidden = false; b.style.whiteSpace = "pre-wrap"; b.textContent = t; b.onclick = () => { b.hidden = true; b.onclick = null; }; }
 function renderLib() {
   const ul = $("lib"); ul.innerHTML = "";
-  const lib = activeLib(); $("empty").hidden = S.lib.length > 0;
-  $("lcount").textContent = lib.length + (lib.length === 1 ? " canción" : " canciones");
+  const lib = visibleLib(), tot = activeLib().length; $("empty").hidden = S.lib.length > 0;
+  $("lcount").textContent = (lib.length === tot ? tot : lib.length + " de " + tot) + (tot === 1 ? " canción" : " canciones");
   const sel = $("s-list"); sel.innerHTML = ""; const o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Toda la música"; sel.appendChild(o0);
   for (const l of S.lists) { const o = document.createElement("option"); o.value = l.id; o.textContent = l.name + " (" + l.ids.length + ")"; sel.appendChild(o); }
   sel.value = S.listId;
@@ -206,7 +216,7 @@ function posAt(d, t) {
   return s < D ? base + r * s + (1 - r) * s * s / (2 * D) : base + r * D + (1 - r) * D / 2 + (s - D);
 }
 function timeAt(d, x) { let a = d.t0, b = d.t0 + (x - d.o) / Math.min(d.rate, 1) + 10; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; posAt(d, m) < x ? a = m : b = m; } return (a + b) / 2; }
-function killDeck(d) { if (!d || d.stopped) return; d.stopped = true; try { d.src.stop(); } catch (e) { } setTimeout(() => { try { d.g.disconnect(); d.send.disconnect(); } catch (e) { } }, 200); }
+function killDeck(d) { if (!d || d.stopped) return; d.stopped = true; try { d.src.stop(); } catch (e) { } setTimeout(() => { try { d.g.disconnect(); d.send.disconnect(); d.src.disconnect(); } catch (e) { } d.buf = null; d.src.buffer = null; }, 300); }
 
 // automatización: valor v0→v1 entre las fracciones p0 y p1 de la mezcla (curva suave); geo = interpolación geométrica (filtros)
 function sched(param, tm, D, p0, p1, v0, v1, geo) {
@@ -250,7 +260,8 @@ function pickNext(A) {
 }
 
 async function startFirst(t, from) {
-  initAudio(); await ctx.resume();
+  initAudio(); await ctx.resume(); S.userPaused = false;
+  master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(1, ctx.currentTime);
   const buf = await decodeBlob(t.blob);
   const d = mkDeck(t, buf); d.g.gain.value = 1;
   d.t0 = ctx.currentTime + 0.2; d.o = from && from > t.info.cue && from < t.info.playEnd - 5 ? from : t.info.cue; d.rate = 1;
@@ -259,7 +270,7 @@ async function startFirst(t, from) {
   onTrackChange(); requestWake();
 }
 async function playNow(t, from) {
-  if (S.cur) { killDeck(S.cur.d); if (S.nxt) cancelPlan(); S.cur = null; }
+  if (S.cur) { if (S.nxt) cancelPlan(); killDeck(S.cur.d); killDeck(S.old); S.old = null; S.cur = null; }
   $("b-play").textContent = "⏸"; showPage("suena");
   S.userPaused = false; try { await startFirst(t, from); } catch (e) { toast("No pude reproducir esa canción"); console.error(e); }
 }
@@ -269,6 +280,7 @@ function cancelPlan() {
   killDeck(n.deck);
   const A = S.cur.d, now = ctx.currentTime;
   for (const p of [A.lo.gain, A.mid.gain, A.hi.gain, A.g.gain, A.send.gain, A.hp.frequency, A.lp.frequency]) { try { p.cancelScheduledValues(now); } catch (e) { } }
+  try { A.src.stop(now + Math.max(1, (A.buf.duration - posAt(A, now)) / Math.max(A.rate, 0.5) + 1)); } catch (e) { }
   A.lo.gain.value = A.mid.gain.value = A.hi.gain.value = 0; A.g.gain.value = 1; A.send.gain.value = 0; A.hp.frequency.value = 10; A.lp.frequency.value = 22000;
   S.nxt = null;
 }
@@ -350,8 +362,9 @@ function schedule(A, B, move, tm, D) {
   }
 }
 
-function onTrackChange() {
+function onTrackChange(move) {
   const t = S.cur.t;
+  S.hist.push({ name: t.name, bpm: t.info.bpm, key: t.info.key, move: move || "" });
   $("n-title").textContent = t.name;
   $("n-meta").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—");
   $("t-tot").textContent = fmt(t.info.playEnd);
@@ -367,8 +380,11 @@ function tick() {
   const now = ctx.currentTime, A = S.cur.d;
   // pasó la mitad de la mezcla: el que entra pasa a ser el tema actual
   if (S.nxt && now >= S.nxt.tm + S.nxt.D * 0.5) {
-    S.cur = { t: S.nxt.t, d: S.nxt.deck }; S.nxt = null; S.played.add(S.cur.t.id); S.setN++; onTrackChange();
+    S.old = S.cur.d; S.oldUntil = S.nxt.tm + S.nxt.D + 1; S.cur = { t: S.nxt.t, d: S.nxt.deck, mv: S.nxt.move }; S.nxt = null; S.played.add(S.cur.t.id); S.setN++; onTrackChange(S.cur.mv);
   }
+  if (S.playing && ctx.state === "running") S.playSec += 0.4;
+  sleepCheck();
+  if (S.old && now > S.oldUntil) { killDeck(S.old); S.old = null; }
   const D = S.cur.d, pos = posAt(D, now), info = S.cur.t.info;
   $("bar-i").style.width = clamp(100 * (pos - info.activeStart) / (info.playEnd - info.activeStart), 0, 100) + "%";
   $("t-cur").textContent = fmt(pos);
@@ -391,7 +407,8 @@ async function requestWake() {
 async function togglePlay() {
   initAudio();
   if (!S.cur) { const L = activeLib(); if (!L.length) return toast("Primero agregá canciones"); return playNow(S.smart ? L[Math.floor(Math.random() * L.length)] : L[0]); }
-  if (ctx.state === "running") {
+  if (!S.playing && ctx.state === "running" && !S.userPaused) { const L = activeLib(); return playNow(L[Math.floor(Math.random() * L.length)]); }   // el set terminó
+  if (S.playing && ctx.state === "running") {
     S.userPaused = true; S.playing = false; $("b-play").textContent = "▶";
     master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(master.gain.value, ctx.currentTime); master.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.35);
     setTimeout(() => { if (S.userPaused) ctx.suspend(); }, 400); saveResume();
@@ -416,9 +433,82 @@ function showResume() {
 async function skip() {
   if (!S.cur) return;
   if (S.nxt && ctx.currentTime >= S.nxt.tm) return toast("Ya se está mezclando");
-  if (S.nxt) cancelPlan();
   if (activeLib().length < 2) return toast("Hace falta otra canción");
+  for (let i = 0; i < 40 && S.planning; i++) await new Promise(r => setTimeout(r, 100));
+  if (S.nxt) cancelPlan();
   await plan(true);
+}
+
+// ---------------------------------------------------------------- temporizador de sueño
+function sleepCheck() {
+  const el = $("sleepleft");
+  if (!S.sleepAt) { if (el.textContent) el.textContent = ""; return; }
+  const left = S.sleepAt - Date.now();
+  if (left > 0) { el.textContent = "Se apaga en " + Math.ceil(left / 60000) + " min"; return; }
+  S.sleepAt = 0; $("s-sleep").value = "0"; el.textContent = "";
+  if (S.playing && ctx.state === "running") {                      // fundido de 8 s y pausa
+    master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(master.gain.value, ctx.currentTime); master.gain.linearRampToValueAtTime(0, ctx.currentTime + 8);
+    S.userPaused = true; S.playing = false; $("b-play").textContent = "▶"; saveResume();
+    setTimeout(() => { if (S.userPaused) ctx.suspend(); }, 8300);
+  }
+}
+
+// ---------------------------------------------------------------- visualizador
+const vz = $("viz"), vg = vz.getContext("2d");
+function drawViz() {
+  requestAnimationFrame(drawViz);
+  if (!ana || document.hidden || !$("p-suena").classList.contains("on")) return;
+  const W = vz.width, H = vz.height; vg.clearRect(0, 0, W, H);
+  if (S.playing && ctx.state === "running") ana.getByteFrequencyData(anaData); else anaData.fill(0);
+  const bars = 32, bw = W / bars; let sum = 0;
+  for (let i = 0; i < bars; i++) {
+    const lo = Math.floor(Math.pow(i / bars, 1.7) * 100), hi = Math.max(lo + 1, Math.floor(Math.pow((i + 1) / bars, 1.7) * 100));
+    let m = 0; for (let k = lo; k < hi && k < anaData.length; k++) m = Math.max(m, anaData[k]);
+    const v = m / 255, h = Math.max(2, v * (H - 8)); sum += v;
+    const g = vg.createLinearGradient(0, H, 0, 0); g.addColorStop(0, "#19e6ff"); g.addColorStop(1, "#ff3bd4");
+    vg.fillStyle = g; vg.fillRect(i * bw + 2, H - h, bw - 4, h);
+  }
+}
+
+// ---------------------------------------------------------------- resumen del set (imagen para compartir)
+async function makeWrapped() {
+  if (!S.hist.length) return toast("Primero poné a sonar algo");
+  try { await document.fonts.load("80px Anton"); await document.fonts.load("30px DM"); } catch (e) { }
+  const W = 1080, H = 1920, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#101218"); bg.addColorStop(1, "#1a1d26"); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const glow = (x, y, col) => { const r = g.createRadialGradient(x, y, 0, x, y, 700); r.addColorStop(0, col); r.addColorStop(1, "transparent"); g.fillStyle = r; g.fillRect(0, 0, W, H); };
+  glow(100, 200, "rgba(25,230,255,.22)"); glow(1000, 1700, "rgba(255,59,212,.22)");
+  const logo = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = "icons/icon-512.png"; });
+  if (logo) g.drawImage(logo, 80, 90, 150, 150);
+  const grad = g.createLinearGradient(260, 0, 760, 0); grad.addColorStop(0, "#19e6ff"); grad.addColorStop(1, "#ff3bd4");
+  g.fillStyle = grad; g.font = "96px Anton, sans-serif"; g.textBaseline = "alphabetic"; g.fillText("MEZCLÓN MÓVIL", 260, 190);
+  g.fillStyle = "#e9ecf2"; g.font = "150px Anton, sans-serif"; g.fillText("MI SET", 80, 440);
+  const h = S.hist, mins = Math.max(1, Math.round(S.playSec / 60)), bpm = Math.round(h.reduce((s, x) => s + x.bpm, 0) / h.length);
+  const mv = {}; h.forEach(x => { if (x.move) mv[x.move] = (mv[x.move] || 0) + 1; });
+  const top = Object.entries(mv).sort((x, y) => y[1] - x[1])[0];
+  const stats = [[String(h.length), "temas"], [String(mins), "minutos"], [String(bpm), "BPM medio"]];
+  stats.forEach(([v, l], i) => { const x = 80 + i * 330; g.fillStyle = "#19e6ff"; g.font = "120px Anton, sans-serif"; g.fillText(v, x, 640); g.fillStyle = "#6f7788"; g.font = "600 36px DM, sans-serif"; g.fillText(l, x, 700); });
+  g.fillStyle = "#ff3bd4"; g.font = "600 40px DM, sans-serif";
+  g.fillText(top ? "Mezcla favorita: " + MOVES[top[0]].toLowerCase() : "Primer tema de la noche", 80, 800);
+  g.fillStyle = "#e9ecf2"; g.font = "700 44px DM, sans-serif"; g.fillText("Lo que sonó", 80, 920);
+  const rows = h.slice(-10); let y = 1000;
+  rows.forEach((x, i) => {
+    g.fillStyle = "#6f7788"; g.font = "600 34px DM, sans-serif"; g.fillText(String(h.length - rows.length + i + 1).padStart(2, "0"), 80, y);
+    g.fillStyle = "#e9ecf2"; g.font = "600 38px DM, sans-serif"; let n = x.name; while (g.measureText(n).width > 700 && n.length > 3) n = n.slice(0, -2); if (n !== x.name) n += "…"; g.fillText(n, 170, y);
+    g.fillStyle = "#6f7788"; g.font = "500 30px DM, sans-serif"; g.fillText(Math.round(x.bpm) + " · " + (x.key || "—"), 900, y); y += 76;
+  });
+  g.fillStyle = "#6f7788"; g.font = "500 32px DM, sans-serif"; g.fillText("Mezclado automáticamente con Mezclón", 80, 1830);
+  return await new Promise(r => c.toBlob(r, "image/png"));
+}
+async function showWrapped() {
+  const blob = await makeWrapped(); if (!blob) return;
+  const url = URL.createObjectURL(blob); $("wrap-img").src = url; $("wrap").hidden = false;
+  $("wrap-share").onclick = async () => {
+    const file = new File([blob], "mezclon-set.png", { type: "image/png" });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Mi set en Mezclón" }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+    const l = document.createElement("a"); l.href = url; l.download = "mezclon-set.png"; l.click();
+  };
+  $("wrap-close").onclick = () => { $("wrap").hidden = true; URL.revokeObjectURL(url); };
 }
 
 // ---------------------------------------------------------------- interfaz
@@ -438,6 +528,10 @@ async function boot() {
   $("f-files").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
   $("f-dir").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
   $("b-play").onclick = togglePlay; $("b-skip").onclick = skip;
+  $("q").oninput = e => { S.q = e.target.value; renderLib(); };
+  $("s-sort").value = S.sort; $("s-sort").onchange = e => { S.sort = e.target.value; cfgSave(); renderLib(); };
+  $("s-sleep").onchange = e => { const m = +e.target.value; S.sleepAt = m ? Date.now() + m * 60000 : 0; sleepCheck(); };
+  $("b-wrap").onclick = showWrapped; drawViz();
   $("b-savelist").onclick = saveList; $("b-dellist").onclick = deleteList;
   $("s-list").onchange = e => { S.listId = e.target.value; S.sel.clear(); renderLib(); };
   $("s-beats").value = String(S.beats); $("s-beats").onchange = e => { S.beats = +e.target.value; cfgSave(); };
@@ -455,14 +549,14 @@ async function boot() {
   try { await DB.open(); S.lib = (await DB.all()).sort((a, b) => a.added - b.added); S.lists = await DB.lists(); } catch (e) { toast("No pude abrir el almacenamiento del teléfono"); }
   renderLib(); storageInfo(); showResume();
   registerSW();
-  window.__mm = { S, activeLib, plan, tick, addFiles, playNow, skip, posAt, get ctx() { return ctx; }, get master() { return master; } };
+  window.__mm = { S, visibleLib, makeWrapped, sleepCheck, activeLib, plan, tick, addFiles, playNow, skip, posAt, get ctx() { return ctx; }, get master() { return master; } };
 }
 
 // ---------------------------------------------------------------- actualizaciones (PWA)
 function registerSW() {
   if (!("serviceWorker" in navigator)) return;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
-    const offer = w => { const e = $("toast"); e.textContent = "Hay una versión nueva: tocá acá para actualizar"; e.hidden = false; e.onclick = () => w.postMessage("skip"); };
+    const offer = w => { toast("Hay una versión nueva: tocá acá para actualizar", 0); $("toast").onclick = () => { $("toast").hidden = true; w.postMessage("skip"); }; };
     if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
     reg.addEventListener("updatefound", () => { const w = reg.installing; w && w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) offer(w); }); });
     $("b-upd").onclick = async () => { try { await reg.update(); toast(reg.waiting || reg.installing ? "Descargando la nueva versión…" : "Ya tenés la última versión"); } catch (e) { toast("No pude buscar (¿sin internet?)"); } };

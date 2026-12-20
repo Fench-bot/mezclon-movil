@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.3.0
+- Lista: buscador y orden (carga, nombre, BPM, tonalidad, energía, duración).
+- Temporizador de sueño: 15 a 90 min, con fundido de 8 s y pausa.
+- Visualizador de espectro en «Sonando».
+- Resumen del set: imagen vertical con tus temas, minutos, BPM medio y mezcla favorita, para compartir o guardar.
+- Tapa del tema más chica para que los controles entren sin desplazar en celulares chicos.
+
+## 0.2.2 (pasada de pruebas)
+- «Mezclar ya» ya no se ignora si el siguiente tema todavía se está preparando: espera y mezcla.
+- Si elegís otro tema estando en pausa, ahora suena (antes quedaba mudo).
+- Al terminar el set, el botón ▶ arranca uno nuevo (antes quedaba como pausa).
+- Al cancelar una mezcla con «Mezclar ya», el tema que sonaba ya no puede cortarse solo.
+- Se liberan de la memoria los temas viejos tras cada mezcla (listas largas en celulares justos).
+- El aviso «Hay una versión nueva» ya no desaparece solo.
+
 ## 0.2.1
 - Arreglo del «solo 6 canciones»: los archivos .webm/.mp4/.mka (lo que baja YouTube) se descartaban sin avisar porque el navegador los marca como video. Ahora se leen, el selector deja elegir cualquier archivo y avisa cuántos no eran música.
 
