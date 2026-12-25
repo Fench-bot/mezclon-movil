@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.4.0 «Estilo reproductor»
+- Barra de abajo nueva: Inicio, Biblioteca, Sonando y Ajustes.
+- Mini reproductor fijo sobre la barra (portada, título, pausa, mezclar ya y progreso); tocarlo abre «Sonando».
+- Inicio: saludo, tus listas como atajos, «Seguir escuchando» y botones para agregar canciones o carpeta.
+- Biblioteca con filtros Listas / Canciones, buscador, orden y vista en cuadrícula o lista.
+- Listas personalizables: nombre, descripción, portada (imagen tuya o de color), fijar, duplicar y borrar; pantalla de detalle con «Mezclar» y quitar temas.
+- Portadas de color generadas para cada tema y lista (las canciones del celular no traen portada).
+- Tema claro / oscuro / automático (Ajustes → Apariencia).
+- Las listas guardadas antes se siguen leyendo igual.
+
+## 0.3.1
+- README con enlace al proyecto principal (Mezclón de PC).
+
 ## 0.3.0
 - Lista: buscador y orden (carga, nombre, BPM, tonalidad, energía, duración).
 - Temporizador de sueño: 15 a 90 min, con fundido de 8 s y pausa.

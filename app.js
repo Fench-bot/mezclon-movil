@@ -66,12 +66,12 @@ const DB = {
 // ---------------------------------------------------------------- estado
 const S = {
   lib: [], lists: [], listId: "", sel: new Set(),
-  genre: "general", arc: "ola", smart: true, harm: true, wake: true,
+  genre: "general", arc: "ola", smart: true, harm: true, wake: true, theme: "auto", lsort: "az", lview: "grid", tab: "listas", detId: null,
   q: "", sort: "add", hist: [], playSec: 0, sleepAt: 0, maxTracks: 500, beats: 16, frac: 0.85, off: [], eq: [0, 0, 0], vol: 0.9,
   playing: false, played: new Set(), setN: 0, cur: null, nxt: null, planning: false, wl: null,
 };
 const cfgLoad = () => { try { Object.assign(S, JSON.parse(localStorage.getItem("mm-cfg") || "{}")); } catch (e) { } };
-const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake, sort: S.sort, maxTracks: S.maxTracks, beats: S.beats, frac: S.frac, off: S.off, eq: S.eq, vol: S.vol })); } catch (e) { } };
+const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake, sort: S.sort, maxTracks: S.maxTracks, beats: S.beats, frac: S.frac, off: S.off, eq: S.eq, vol: S.vol, theme: S.theme, lsort: S.lsort, lview: S.lview })); } catch (e) { } };
 
 // ---------------------------------------------------------------- audio
 let ctx, master, echoIn, echoDelay, eqN = [], volN, keepEl, actx, ana, anaData;
@@ -159,16 +159,16 @@ async function addFiles(files) {
   storageInfo();
 }
 function showLog(t) { const b = $("busy"); b.hidden = false; b.style.whiteSpace = "pre-wrap"; b.textContent = t; b.onclick = () => { b.hidden = true; b.onclick = null; }; }
-function renderLib() {
+function renderSongs() {
   const ul = $("lib"); ul.innerHTML = "";
   const lib = visibleLib(), tot = activeLib().length; $("empty").hidden = S.lib.length > 0;
   $("lcount").textContent = (lib.length === tot ? tot : lib.length + " de " + tot) + (tot === 1 ? " canción" : " canciones");
-  const sel = $("s-list"); sel.innerHTML = ""; const o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Toda la música"; sel.appendChild(o0);
-  for (const l of S.lists) { const o = document.createElement("option"); o.value = l.id; o.textContent = l.name + " (" + l.ids.length + ")"; sel.appendChild(o); }
-  sel.value = S.listId;
+  const sc = $("scope"), cl = S.lists.find(x => x.id === S.listId); sc.hidden = !cl;
+  if (cl) { sc.innerHTML = ""; sc.append("Mostrando la lista «" + cl.name + "» · "); const a = document.createElement("a"); a.textContent = "ver toda la música"; a.style.color = "var(--ac)"; a.onclick = () => { S.listId = ""; S.sel.clear(); renderLib(); }; sc.appendChild(a); }
   for (const t of lib) {
     const li = document.createElement("li"); if (S.cur && S.cur.t === t) li.className = "cur";
-    li.innerHTML = '<input type="checkbox" aria-label="Elegir"><div class="tx"><div class="tt"></div><div class="mm"></div></div><button aria-label="Quitar">✕</button>';
+    li.innerHTML = '<input type="checkbox" aria-label="Elegir"><div class="cv" style="width:40px;height:40px;font-size:16px"></div><div class="tx"><div class="tt"></div><div class="mm"></div></div><button aria-label="Quitar">✕</button>';
+    paintCv(li.querySelector(".cv"), t.name);
     const cb = li.querySelector("input"); cb.checked = S.sel.has(t.id); cb.onchange = () => { cb.checked ? S.sel.add(t.id) : S.sel.delete(t.id); };
     li.querySelector(".tt").textContent = t.name;
     li.querySelector(".mm").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—") + " · " + fmt(t.info.playEnd - t.info.activeStart);
@@ -186,13 +186,107 @@ async function saveList() {
   const ids = S.sel.size ? [...S.sel] : activeLib().map(t => t.id);
   if (!ids.length) return toast("No hay canciones para guardar");
   const name = (prompt("Nombre de la lista (" + ids.length + " canciones):", "Mi lista") || "").trim(); if (!name) return;
-  const l = { id: "l" + Date.now(), name, ids }; await DB.putList(l); S.lists.push(l); S.listId = l.id; S.sel.clear(); renderLib(); toast("Lista «" + name + "» guardada");
+  const l = { id: "l" + Date.now(), name, ids, desc: "", cover: "", pin: false }; await DB.putList(l); S.lists.push(l); S.sel.clear(); renderLib(); toast("Lista «" + name + "» guardada");
 }
-async function deleteList() {
-  const l = S.lists.find(x => x.id === S.listId); if (!l) return toast("Elegí una lista para borrarla (las canciones no se borran)");
+async function deleteListId(id) {
+  const l = S.lists.find(x => x.id === id); if (!l) return;
   if (!confirm("¿Borrar la lista «" + l.name + "»? Las canciones quedan guardadas.")) return;
-  await DB.delList(l.id); S.lists = S.lists.filter(x => x !== l); S.listId = ""; renderLib();
+  await DB.delList(l.id); S.lists = S.lists.filter(x => x !== l); if (S.listId === id) S.listId = ""; showPage("lista"); renderLib();
 }
+async function dupList(id) {
+  const l = S.lists.find(x => x.id === id); if (!l) return;
+  const n = { ...l, id: "l" + Date.now(), name: l.name + " (copia)", pin: false, ids: [...l.ids] }; await DB.putList(n); S.lists.push(n); renderLib(); toast("Copia creada");
+}
+async function togglePin(id) {
+  const l = S.lists.find(x => x.id === id); if (!l) return; l.pin = !l.pin; await DB.putList(l); renderLib();
+}
+
+// ---------------------------------------------------------------- portadas, inicio, biblioteca de listas, detalle
+const hash = str => { let h = 7; for (const c of String(str)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
+const grad = str => { const h = hash(str) % 360; return "linear-gradient(135deg,hsl(" + h + " 75% 58%),hsl(" + ((h + 55) % 360) + " 80% 42%))"; };
+function paintCv(el, name, cover, glyph) {
+  el.style.backgroundImage = cover ? "url(" + cover + ")" : grad(name); el.textContent = cover ? "" : (glyph || (String(name).trim().charAt(0) || "♫").toUpperCase());
+}
+const ALL = () => ({ id: "", name: "Toda la música", ids: S.lib.map(t => t.id), desc: "Todo lo que guardaste en este teléfono", cover: "", pin: false, all: true });
+const listById = id => id ? S.lists.find(x => x.id === id) : ALL();
+const listsSorted = () => [...S.lists].sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (S.lsort === "n" ? b.ids.length - a.ids.length : a.name.localeCompare(b.name)));
+function listDur(l) { let t = 0; for (const id of l.ids) { const x = S.lib.find(y => y.id === id); if (x) t += x.info.playEnd - x.info.activeStart; } return t; }
+const durTxt = s => s >= 3600 ? Math.floor(s / 3600) + " h " + String(Math.round(s % 3600 / 60)).padStart(2, "0") + " min" : Math.round(s / 60) + " min";
+function tileEl(l, mode) {
+  const d = document.createElement("div"); d.className = "tile"; const cv = document.createElement("div"); cv.className = "cv"; paintCv(cv, l.name, l.cover, l.all ? "♫" : null);
+  const tx = document.createElement("div"); const n = document.createElement("span"); n.textContent = (l.pin ? "📌 " : "") + l.name; tx.appendChild(n);
+  if (mode !== "mini") { const sm = document.createElement("small"); sm.textContent = l.ids.length + (l.ids.length === 1 ? " tema" : " temas"); tx.appendChild(sm); }
+  d.append(cv, tx); d.onclick = () => openDet(l.id); return d;
+}
+function renderHome() {
+  const h = new Date().getHours(); $("hi").textContent = h < 6 ? "Buenas noches" : h < 13 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches";
+  const box = $("h-tiles"); box.innerHTML = ""; $("h-empty").hidden = S.lib.length > 0;
+  if (S.lib.length) box.appendChild(tileEl(ALL(), "mini"));
+  for (const l of listsSorted().slice(0, 5)) box.appendChild(tileEl(l, "mini"));
+  try {
+    const r = JSON.parse(localStorage.getItem("mm-resume") || "null"), t = r && S.lib.find(x => x.id === r.id); $("h-resume-box").hidden = !t;
+    if (t) { const el = $("h-resume"); el.innerHTML = '<div class="cv"></div><div class="stx"><b></b><small></small></div>'; paintCv(el.querySelector(".cv"), t.name); el.querySelector("b").textContent = t.name; el.querySelector("small").textContent = Math.round(t.info.bpm) + " BPM · retomar en " + fmt(r.pos); el.onclick = () => { S.played = new Set(r.played || []); S.setN = r.setN || 0; S.listId = r.list && S.lists.some(l => l.id === r.list) ? r.list : ""; $("b-play").textContent = "⏸"; playNow(t, r.pos); }; }
+  } catch (e) { $("h-resume-box").hidden = true; }
+}
+function renderLists() {
+  const q = $("ql").value.trim().toLowerCase(), box = $("lists"); box.innerHTML = "";
+  box.className = "tiles " + (S.lview === "grid" ? "tgrid" : "rows");
+  $("b-lsort").textContent = (S.lsort === "n" ? "Más temas" : "A–Z") + " ⇅"; $("b-lview").textContent = S.lview === "grid" ? "☰" : "▦";
+  const all = [ALL(), ...listsSorted()].filter(l => !q || l.name.toLowerCase().includes(q));
+  for (const l of all) box.appendChild(tileEl(l));
+  if (!q) { const d = document.createElement("div"); d.className = "tile"; d.innerHTML = '<div class="cv" style="background:linear-gradient(135deg,var(--ac),var(--mg))">＋</div><div><span>Nueva lista</span><small>con las canciones que tildes</small></div>'; d.onclick = () => { S.tab = "songs"; showTab(); toast("Tildá canciones y tocá «Guardar como lista»"); }; box.appendChild(d); }
+}
+function showTab() {
+  document.querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.tab === S.tab));
+  $("v-listas").hidden = S.tab !== "listas"; $("v-songs").hidden = S.tab !== "songs";
+}
+function openDet(id) { S.detId = id; renderDet(); showPage("det"); }
+function renderDet() {
+  const l = listById(S.detId); if (!l) return showPage("lista");
+  paintCv($("d-cv"), l.name, l.cover, l.all ? "♫" : null); $("d-name").textContent = l.name; $("d-desc").textContent = l.desc || "";
+  const items = l.ids.map(id => S.lib.find(t => t.id === id)).filter(Boolean);
+  $("d-info").textContent = items.length + " temas · " + durTxt(listDur(l));
+  for (const b of ["d-edit", "d-pin", "d-dup", "d-del"]) $(b).hidden = !!l.all; $("d-pin").style.opacity = l.pin ? 1 : .5;
+  const ul = $("d-lib"); ul.innerHTML = "";
+  for (const t of items) {
+    const li = document.createElement("li"); li.innerHTML = '<div class="cv"></div><div class="stx"><b></b><small></small></div>' + (l.all ? "" : '<button aria-label="Quitar de la lista">✕</button>');
+    paintCv(li.querySelector(".cv"), t.name); li.querySelector("b").textContent = t.name; if (S.cur && S.cur.t === t) li.querySelector("b").style.color = "var(--ac)";
+    li.querySelector("small").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—") + " · " + fmt(t.info.playEnd - t.info.activeStart);
+    li.querySelector(".stx").onclick = li.querySelector(".cv").onclick = () => { S.listId = l.id; S.sel.clear(); playNow(t); };
+    const x = li.querySelector("button"); if (x) x.onclick = async () => { l.ids = l.ids.filter(i => i !== t.id); await DB.putList(l); renderLib(); };
+    ul.appendChild(li);
+  }
+}
+let editImg = null;
+function openEdit() {
+  const l = listById(S.detId); if (!l || l.all) return;
+  $("e-name").value = l.name; $("e-desc").value = l.desc || ""; editImg = l.cover || ""; paintCv($("e-cv"), l.name, editImg); $("edit").hidden = false;
+}
+async function saveEdit() {
+  const l = listById(S.detId); const name = $("e-name").value.trim(); if (!l || !name) return toast("Poné un nombre");
+  l.name = name; l.desc = $("e-desc").value.trim(); l.cover = editImg || ""; await DB.putList(l); $("edit").hidden = true; renderLib();
+}
+function loadCover(file) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const c = document.createElement("canvas"), n = 320; c.width = c.height = n; const m = Math.min(im.width, im.height);
+      c.getContext("2d").drawImage(im, (im.width - m) / 2, (im.height - m) / 2, m, m, 0, 0, n, n); URL.revokeObjectURL(u); res(c.toDataURL("image/jpeg", 0.82)); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error("imagen")); }; im.src = u;
+  });
+}
+function renderMini() {
+  const m = $("mini"), on = S.cur && !$("p-suena").classList.contains("on"); m.hidden = !on; if (!on) return;
+  const t = S.cur.t; if (m.dataset.id !== t.id) { m.dataset.id = t.id; paintCv($("m-cv"), t.name); $("m-t").textContent = t.name; $("m-s").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—"); }
+  $("m-play").textContent = $("b-play").textContent;
+  if (ctx) { const info = t.info; $("m-bar").style.width = clamp(100 * (posAt(S.cur.d, ctx.currentTime) - info.activeStart) / (info.playEnd - info.activeStart), 0, 100) + "%"; }
+}
+function applyTheme() {
+  const r = document.documentElement; if (S.theme === "auto") r.removeAttribute("data-theme"); else r.dataset.theme = S.theme;
+  const light = S.theme === "light" || (S.theme === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+  $("tc").content = light ? "#f2f5fa" : "#101218";
+}
+function renderLib() { renderSongs(); renderLists(); renderHome(); if ($("p-det").classList.contains("on")) renderDet(); renderMini(); }
+
 async function storageInfo() {
   try { const e = await navigator.storage.estimate(); $("storage").textContent = "Guardado en el teléfono: " + (e.usage / 1048576).toFixed(0) + " MB de ~" + (e.quota / 1073741824).toFixed(1) + " GB disponibles."; } catch (e) { }
 }
@@ -366,6 +460,7 @@ function onTrackChange(move) {
   const t = S.cur.t;
   S.hist.push({ name: t.name, bpm: t.info.bpm, key: t.info.key, move: move || "" });
   $("n-title").textContent = t.name;
+  { const im = $("art").querySelector("img"), cb = $("art").querySelector(".cvbg"); im.style.display = "none"; cb.style.display = "grid"; cb.style.background = grad(t.name); cb.textContent = (t.name.trim().charAt(0) || "♫").toUpperCase(); }
   $("n-meta").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—");
   $("t-tot").textContent = fmt(t.info.playEnd);
   updateNext(); renderLib();
@@ -388,6 +483,7 @@ function tick() {
   const D = S.cur.d, pos = posAt(D, now), info = S.cur.t.info;
   $("bar-i").style.width = clamp(100 * (pos - info.activeStart) / (info.playEnd - info.activeStart), 0, 100) + "%";
   $("t-cur").textContent = fmt(pos);
+  renderMini();
   const mixing = S.nxt && now >= S.nxt.tm; $("art").classList.toggle("mix", !!mixing);
   $("n-move").textContent = mixing ? MOVES[S.nxt.move] : (S.mixName && now < S.mixNameUntil ? S.mixName : "");
   if (S.nxt && now >= S.nxt.tm) { S.mixName = MOVES[S.nxt.move]; S.mixNameUntil = S.nxt.tm + S.nxt.D + 4; }
@@ -514,7 +610,8 @@ async function showWrapped() {
 // ---------------------------------------------------------------- interfaz
 function showPage(p) {
   document.querySelectorAll(".page").forEach(e => e.classList.toggle("on", e.id === "p-" + p));
-  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.p === (p === "det" ? "lista" : p)));
+  const m = document.querySelector("main"); if (m) m.scrollTop = 0; renderMini();
 }
 async function boot() {
   cfgLoad();
@@ -532,8 +629,19 @@ async function boot() {
   $("s-sort").value = S.sort; $("s-sort").onchange = e => { S.sort = e.target.value; cfgSave(); renderLib(); };
   $("s-sleep").onchange = e => { const m = +e.target.value; S.sleepAt = m ? Date.now() + m * 60000 : 0; sleepCheck(); };
   $("b-wrap").onclick = showWrapped; drawViz();
-  $("b-savelist").onclick = saveList; $("b-dellist").onclick = deleteList;
-  $("s-list").onchange = e => { S.listId = e.target.value; S.sel.clear(); renderLib(); };
+  $("b-savelist").onclick = saveList;
+  $("f-files2").onchange = e => { addFiles(e.target.files); e.target.value = ""; S.tab = "songs"; showTab(); showPage("lista"); };
+  $("f-dir2").onchange = e => { addFiles(e.target.files); e.target.value = ""; S.tab = "songs"; showTab(); showPage("lista"); };
+  document.querySelectorAll(".chip").forEach(c => c.onclick = () => { S.tab = c.dataset.tab; showTab(); });
+  $("ql").oninput = renderLists; $("b-lsort").onclick = () => { S.lsort = S.lsort === "n" ? "az" : "n"; cfgSave(); renderLists(); }; $("b-lview").onclick = () => { S.lview = S.lview === "grid" ? "rows" : "grid"; cfgSave(); renderLists(); };
+  $("d-back").onclick = () => showPage("lista"); $("d-edit").onclick = openEdit; $("d-pin").onclick = () => togglePin(S.detId); $("d-dup").onclick = () => dupList(S.detId); $("d-del").onclick = () => deleteListId(S.detId);
+  $("d-play").onclick = () => { const l = listById(S.detId); const items = l.ids.map(id => S.lib.find(t => t.id === id)).filter(Boolean); if (!items.length) return toast("La lista está vacía"); S.listId = l.id; S.sel.clear(); playNow(S.smart ? items[Math.floor(Math.random() * items.length)] : items[0]); };
+  $("e-cancel").onclick = () => $("edit").hidden = true; $("e-ok").onclick = saveEdit; $("e-noimg").onclick = () => { editImg = ""; paintCv($("e-cv"), $("e-name").value || "?", ""); };
+  $("e-name").oninput = () => { if (!editImg) paintCv($("e-cv"), $("e-name").value || "?", ""); };
+  $("e-img").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; try { editImg = await loadCover(f); paintCv($("e-cv"), "", editImg); } catch (er) { toast("No pude abrir esa imagen"); } };
+  $("mini").onclick = ev => { if (ev.target.closest("button")) return; showPage("suena"); }; $("m-play").onclick = togglePlay; $("m-skip").onclick = skip;
+  $("s-theme").value = S.theme; $("s-theme").onchange = e => { S.theme = e.target.value; cfgSave(); applyTheme(); };
+  applyTheme(); matchMedia("(prefers-color-scheme: light)").addEventListener && matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);
   $("s-beats").value = String(S.beats); $("s-beats").onchange = e => { S.beats = +e.target.value; cfgSave(); };
   $("s-frac").value = String(S.frac); $("s-frac").onchange = e => { S.frac = +e.target.value; cfgSave(); };
   $("s-max").value = String(S.maxTracks); $("s-max").onchange = e => { S.maxTracks = +e.target.value; cfgSave(); };
@@ -541,15 +649,16 @@ async function boot() {
   const vol = $("r-vol"); vol.value = S.vol; vol.oninput = () => { S.vol = +vol.value; applySound(); cfgSave(); };
   for (let i = 0; i < 3; i++) { const r = $("e-" + i); r.value = S.eq[i]; $("ev-" + i).textContent = S.eq[i] + " dB"; r.oninput = () => { S.eq[i] = +r.value; $("ev-" + i).textContent = r.value + " dB"; applySound(); cfgSave(); }; }
   $("b-eq0").onclick = () => { S.eq = [0, 0, 0]; for (let i = 0; i < 3; i++) { $("e-" + i).value = 0; $("ev-" + i).textContent = "0 dB"; } applySound(); cfgSave(); };
-  $("b-clear").onclick = async () => { if (confirm("¿Borrar toda la música guardada en este teléfono?")) { if (S.cur) { killDeck(S.cur.d); S.cur = null; } await DB.clear(); await DB.clearLists(); S.lib = []; S.lists = []; S.listId = ""; S.sel.clear(); renderLib(); storageInfo(); } };
+  $("b-clear").onclick = async () => { if (confirm("¿Borrar toda la música guardada en este teléfono?")) { if (S.cur) { killDeck(S.cur.d); S.cur = null; } await DB.clear(); await DB.clearLists(); S.lib = []; S.lists = []; S.listId = ""; S.sel.clear(); showPage("inicio"); renderLib(); storageInfo(); } };
   const net = () => $("net").textContent = navigator.onLine ? "en línea" : "sin internet";
   addEventListener("online", net); addEventListener("offline", net); net();
   if ("mediaSession" in navigator) { navigator.mediaSession.setActionHandler("play", togglePlay); navigator.mediaSession.setActionHandler("pause", togglePlay); navigator.mediaSession.setActionHandler("nexttrack", skip); }
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
   try { await DB.open(); S.lib = (await DB.all()).sort((a, b) => a.added - b.added); S.lists = await DB.lists(); } catch (e) { toast("No pude abrir el almacenamiento del teléfono"); }
-  renderLib(); storageInfo(); showResume();
+  S.lists.forEach(l => { l.desc = l.desc || ""; l.cover = l.cover || ""; l.pin = !!l.pin; });
+  renderLib(); showTab(); storageInfo(); showResume();
   registerSW();
-  window.__mm = { S, visibleLib, makeWrapped, sleepCheck, activeLib, plan, tick, addFiles, playNow, skip, posAt, get ctx() { return ctx; }, get master() { return master; } };
+  window.__mm = { S, openDet, listsSorted, showPage, renderLib, visibleLib, makeWrapped, sleepCheck, activeLib, plan, tick, addFiles, playNow, skip, posAt, get ctx() { return ctx; }, get master() { return master; } };
 }
 
 // ---------------------------------------------------------------- actualizaciones (PWA)

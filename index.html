@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101218">
+<meta name="theme-color" content="#101218" id="tc">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Mezclón Móvil</title>
@@ -17,30 +17,66 @@
 <div id="toast" hidden></div>
 
 <main>
-  <section id="p-lista" class="page on">
+  <section id="p-inicio" class="page on">
+    <h2 class="hi" id="hi">Hola</h2>
+    <div id="h-tiles" class="tiles"></div>
     <div class="row">
-      <label class="btn pri">+ Canciones<input id="f-files" type="file" multiple hidden></label>
-      <label class="btn">+ Carpeta<input id="f-dir" type="file" webkitdirectory multiple hidden></label>
+      <label class="btn pri">+ Canciones<input id="f-files2" type="file" multiple hidden></label>
+      <label class="btn">+ Carpeta<input id="f-dir2" type="file" webkitdirectory multiple hidden></label>
     </div>
-    <div class="row sm">
-      <select id="s-list" aria-label="Lista"></select>
-      <button id="b-savelist" class="btn">Guardar lista</button>
-      <button id="b-dellist" class="btn">Borrar lista</button>
+    <div id="h-resume-box" hidden>
+      <h3>Seguir escuchando</h3>
+      <div id="h-resume" class="srow"></div>
     </div>
-    <div class="row sm">
-      <input id="q" type="search" placeholder="Buscar canción…" autocomplete="off">
-      <select id="s-sort" aria-label="Ordenar"><option value="add">Orden de carga</option><option value="name">Nombre A-Z</option><option value="bpm">BPM ↑</option><option value="bpmd">BPM ↓</option><option value="key">Tonalidad</option><option value="en">Energía ↑</option><option value="dur">Duración</option></select>
+    <p id="h-empty" class="note" hidden>Agregá canciones del celular (mp3, m4a, flac, wav…). Se guardan en el teléfono y funcionan sin internet.</p>
+  </section>
+
+  <section id="p-lista" class="page">
+    <h2 class="hi">Tu biblioteca</h2>
+    <div class="chips"><button class="chip on" data-tab="listas">Listas</button><button class="chip" data-tab="songs">Canciones</button></div>
+    <div id="v-listas">
+      <div class="row sm">
+        <input id="ql" type="search" placeholder="Buscar lista…" autocomplete="off">
+        <button id="b-lsort" class="btn sq" aria-label="Ordenar">A–Z ⇅</button>
+        <button id="b-lview" class="btn sq" aria-label="Vista">▦</button>
+      </div>
+      <div id="lists" class="tiles tgrid"></div>
     </div>
-    <div class="note"><span id="lcount"></span> · tildá canciones para guardarlas como lista (sin tildar guarda todas)</div>
-    <div class="note" id="yt">Links de YouTube: el celular no puede bajarlos solo. Bajalos con Mezclón en la PC y pasá la carpeta de música al celular.</div>
-    <div id="busy" hidden></div>
-    <ul id="lib"></ul>
-    <p id="empty" class="note">Agregá canciones del celular (mp3, m4a, flac, wav…). Se guardan en el teléfono y funcionan sin internet.</p>
+    <div id="v-songs" hidden>
+      <div class="row">
+        <label class="btn pri">+ Canciones<input id="f-files" type="file" multiple hidden></label>
+        <label class="btn">+ Carpeta<input id="f-dir" type="file" webkitdirectory multiple hidden></label>
+      </div>
+      <div id="scope" class="note" hidden></div>
+      <div class="row sm">
+        <input id="q" type="search" placeholder="Buscar canción…" autocomplete="off">
+        <select id="s-sort" aria-label="Ordenar"><option value="add">Orden de carga</option><option value="name">Nombre A-Z</option><option value="bpm">BPM ↑</option><option value="bpmd">BPM ↓</option><option value="key">Tonalidad</option><option value="en">Energía ↑</option><option value="dur">Duración</option></select>
+      </div>
+      <div class="row sm"><button id="b-savelist" class="btn">Guardar como lista</button></div>
+      <div class="note"><span id="lcount"></span> · tildá canciones para guardarlas como lista (sin tildar guarda todas)</div>
+      <div class="note" id="yt">Links de YouTube: el celular no puede bajarlos solo. Bajalos con Mezclón en la PC y pasá la carpeta de música al celular.</div>
+      <div id="busy" hidden></div>
+      <ul id="lib"></ul>
+      <p id="empty" class="note">Agregá canciones del celular (mp3, m4a, flac, wav…). Se guardan en el teléfono y funcionan sin internet.</p>
+    </div>
+  </section>
+
+  <section id="p-det" class="page">
+    <button id="d-back" class="back">‹ Biblioteca</button>
+    <div class="dhead"><div id="d-cv" class="cv"></div><div class="dtx"><h2 id="d-name"></h2><div id="d-desc" class="mu"></div><div id="d-info" class="mu"></div></div></div>
+    <div class="row dact">
+      <button id="d-play" class="btn pri">▶ Mezclar</button>
+      <button id="d-edit" class="btn sq" aria-label="Editar">✎</button>
+      <button id="d-pin" class="btn sq" aria-label="Fijar">📌</button>
+      <button id="d-dup" class="btn sq" aria-label="Duplicar">⧉</button>
+      <button id="d-del" class="btn sq" aria-label="Borrar">🗑</button>
+    </div>
+    <ul id="d-lib" class="srows"></ul>
   </section>
 
   <section id="p-suena" class="page">
     <div id="now">
-      <div id="art"><img src="icons/icon-512.png" alt=""></div>
+      <div id="art"><img src="icons/icon-512.png" alt=""><div class="cvbg"></div></div>
       <h2 id="n-title">Nada sonando</h2>
       <div id="n-meta"></div>
       <div id="n-move"></div>
@@ -62,6 +98,9 @@
   </section>
 
   <section id="p-ajustes" class="page">
+    <h3>Apariencia</h3>
+    <label class="opt">Tema
+      <select id="s-theme"><option value="auto">Automático (según el celular)</option><option value="dark">Oscuro</option><option value="light">Claro</option></select></label>
     <h3>Mezcla</h3>
     <label class="opt">Género
       <select id="s-genre"></select></label>
@@ -91,10 +130,26 @@
 </main>
 
 <div id="wrap" hidden><img id="wrap-img" alt="Resumen del set"><div class="row"><button id="wrap-share" class="btn pri">Compartir / guardar</button><button id="wrap-close" class="btn">Cerrar</button></div></div>
+<div id="mini" hidden>
+  <div id="m-cv" class="cv"></div>
+  <div class="mtx"><b id="m-t"></b><span id="m-s"></span></div>
+  <button id="m-play" aria-label="Pausa / play">⏸</button><button id="m-skip" aria-label="Mezclar ya">⏭</button>
+  <i><b id="m-bar"></b></i>
+</div>
+<div id="edit" hidden><div class="card">
+  <h3>Editar lista</h3>
+  <label class="opt">Nombre<input id="e-name" type="text" maxlength="60"></label>
+  <label class="opt">Descripción<textarea id="e-desc" rows="2" maxlength="200"></textarea></label>
+  <div class="row"><div id="e-cv" class="cv"></div>
+    <div style="flex:1"><label class="btn">Elegir imagen<input id="e-img" type="file" accept="image/*" hidden></label>
+    <button id="e-noimg" class="btn" style="margin-top:8px">Portada de color</button></div></div>
+  <div class="row"><button id="e-ok" class="btn pri">Guardar</button><button id="e-cancel" class="btn">Cancelar</button></div>
+</div></div>
 <nav>
-  <button data-p="lista" class="on">Lista</button>
-  <button data-p="suena">Sonando</button>
-  <button data-p="ajustes">Ajustes</button>
+  <button data-p="inicio" class="on"><span>⌂</span>Inicio</button>
+  <button data-p="lista"><span>▤</span>Biblioteca</button>
+  <button data-p="suena"><span>♫</span>Sonando</button>
+  <button data-p="ajustes"><span>⚙</span>Ajustes</button>
 </nav>
 <script src="version.js"></script>
 <script src="app.js"></script>
