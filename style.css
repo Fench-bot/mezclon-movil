@@ -83,3 +83,5 @@ h3{margin:22px 0 4px;font:700 13px DM;letter-spacing:2px;text-transform:uppercas
 #edit input[type=text],#edit textarea,#ql{width:100%;padding:12px;border-radius:10px;background:var(--card);color:var(--tx);border:1px solid var(--line);font:16px DM;margin-top:6px}#ql{margin:0;flex:1;min-width:0;padding:10px 12px;border-radius:12px;font-size:15px}
 #e-cv{width:96px;height:96px;font-size:36px}
 #art .cvbg{width:100%;height:100%;display:none;place-items:center;color:#fff;font:700 64px DM}
+
+#lib li,.srows li{content-visibility:auto;contain-intrinsic-size:auto 62px}

@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.4.1 «Más liviano»
+- Solo se redibuja la pantalla que se está viendo: con miles de canciones, cada cambio de tema ya no reconstruye todas las listas (menos procesador y batería).
+- El visualizador de «Sonando» deja de despertar el teléfono 60 veces por segundo cuando estás en otra pantalla.
+- Las filas largas se dibujan solo al acercarse a la pantalla.
+
 ## 0.4.0 «Estilo reproductor»
 - Barra de abajo nueva: Inicio, Biblioteca, Sonando y Ajustes.
 - Mini reproductor fijo sobre la barra (portada, título, pausa, mezclar ya y progreso); tocarlo abre «Sonando».

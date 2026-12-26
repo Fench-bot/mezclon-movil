@@ -238,7 +238,7 @@ function renderLists() {
 }
 function showTab() {
   document.querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.tab === S.tab));
-  $("v-listas").hidden = S.tab !== "listas"; $("v-songs").hidden = S.tab !== "songs";
+  $("v-listas").hidden = S.tab !== "listas"; $("v-songs").hidden = S.tab !== "songs"; renderLib();
 }
 function openDet(id) { S.detId = id; renderDet(); showPage("det"); }
 function renderDet() {
@@ -285,7 +285,14 @@ function applyTheme() {
   const light = S.theme === "light" || (S.theme === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
   $("tc").content = light ? "#f2f5fa" : "#101218";
 }
-function renderLib() { renderSongs(); renderLists(); renderHome(); if ($("p-det").classList.contains("on")) renderDet(); renderMini(); }
+// solo se redibuja lo que se está viendo (con miles de canciones, reconstruir todo en cada cambio de tema pesaba y gastaba batería)
+function renderLib() {
+  const on = id => $(id).classList.contains("on");
+  if (on("p-inicio")) renderHome();
+  else if (on("p-lista")) { S.tab === "songs" ? renderSongs() : renderLists(); }
+  else if (on("p-det")) renderDet();
+  renderMini();
+}
 
 async function storageInfo() {
   try { const e = await navigator.storage.estimate(); $("storage").textContent = "Guardado en el teléfono: " + (e.usage / 1048576).toFixed(0) + " MB de ~" + (e.quota / 1073741824).toFixed(1) + " GB disponibles."; } catch (e) { }
@@ -552,8 +559,8 @@ function sleepCheck() {
 // ---------------------------------------------------------------- visualizador
 const vz = $("viz"), vg = vz.getContext("2d");
 function drawViz() {
+  if (!ana || document.hidden || !$("p-suena").classList.contains("on")) return setTimeout(drawViz, 600);   // fuera de «Sonando» no se dibuja ni se despierta 60 veces por segundo
   requestAnimationFrame(drawViz);
-  if (!ana || document.hidden || !$("p-suena").classList.contains("on")) return;
   const W = vz.width, H = vz.height; vg.clearRect(0, 0, W, H);
   if (S.playing && ctx.state === "running") ana.getByteFrequencyData(anaData); else anaData.fill(0);
   const bars = 32, bw = W / bars; let sum = 0;
@@ -611,7 +618,7 @@ async function showWrapped() {
 function showPage(p) {
   document.querySelectorAll(".page").forEach(e => e.classList.toggle("on", e.id === "p-" + p));
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.p === (p === "det" ? "lista" : p)));
-  const m = document.querySelector("main"); if (m) m.scrollTop = 0; renderMini();
+  const m = document.querySelector("main"); if (m) m.scrollTop = 0; renderLib();
 }
 async function boot() {
   cfgLoad();
