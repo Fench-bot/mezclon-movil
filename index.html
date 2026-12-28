@@ -25,40 +25,27 @@
       <label class="btn">+ Carpeta<input id="f-dir2" type="file" webkitdirectory multiple hidden></label>
     </div>
     <div id="h-resume-box" hidden>
-      <h3>Seguir escuchando</h3>
-      <div id="h-resume" class="srow"></div>
+      <h3>Escuchadas recientemente</h3>
+      <div id="h-resume" class="tiles tgrid"></div>
     </div>
-    <p id="h-empty" class="note" hidden>Agregá canciones del celular (mp3, m4a, flac, wav…). Se guardan en el teléfono y funcionan sin internet.</p>
+    <p id="h-empty" class="note" hidden>Agregá canciones del celular (mp3, m4a, flac, wav…) a una lista. Se guardan en el teléfono y funcionan sin internet.</p>
   </section>
 
   <section id="p-lista" class="page">
     <h2 class="hi">Tu biblioteca</h2>
-    <div class="chips"><button class="chip on" data-tab="listas">Listas</button><button class="chip" data-tab="songs">Canciones</button></div>
-    <div id="v-listas">
-      <div class="row sm">
-        <input id="ql" type="search" placeholder="Buscar lista…" autocomplete="off">
-        <button id="b-lsort" class="btn sq" aria-label="Ordenar">A–Z ⇅</button>
-        <button id="b-lview" class="btn sq" aria-label="Vista">▦</button>
-      </div>
-      <div id="lists" class="tiles tgrid"></div>
+    <div class="row">
+      <label class="btn pri">+ Canciones<input id="f-files" type="file" multiple hidden></label>
+      <label class="btn">+ Carpeta<input id="f-dir" type="file" webkitdirectory multiple hidden></label>
     </div>
-    <div id="v-songs" hidden>
-      <div class="row">
-        <label class="btn pri">+ Canciones<input id="f-files" type="file" multiple hidden></label>
-        <label class="btn">+ Carpeta<input id="f-dir" type="file" webkitdirectory multiple hidden></label>
-      </div>
-      <div id="scope" class="note" hidden></div>
-      <div class="row sm">
-        <input id="q" type="search" placeholder="Buscar canción…" autocomplete="off">
-        <select id="s-sort" aria-label="Ordenar"><option value="add">Orden de carga</option><option value="name">Nombre A-Z</option><option value="bpm">BPM ↑</option><option value="bpmd">BPM ↓</option><option value="key">Tonalidad</option><option value="en">Energía ↑</option><option value="dur">Duración</option></select>
-      </div>
-      <div class="row sm"><button id="b-savelist" class="btn">Guardar como lista</button></div>
-      <div class="note"><span id="lcount"></span> · tildá canciones para guardarlas como lista (sin tildar guarda todas)</div>
-      <div class="note" id="yt">Links de YouTube: el celular no puede bajarlos solo. Bajalos con Mezclón en la PC y pasá la carpeta de música al celular.</div>
-      <div id="busy" hidden></div>
-      <ul id="lib"></ul>
-      <p id="empty" class="note">Agregá canciones del celular (mp3, m4a, flac, wav…). Se guardan en el teléfono y funcionan sin internet.</p>
+    <div class="row sm">
+      <input id="ql" type="search" placeholder="Buscar lista…" autocomplete="off">
+      <button id="b-lsort" class="btn sq" aria-label="Ordenar">A–Z ⇅</button>
+      <button id="b-lview" class="btn sq" aria-label="Vista">▦</button>
     </div>
+    <div id="busy" hidden></div>
+    <p id="empty-l" class="note" hidden>Todavía no tenés listas: tocá «+ Canciones» y elegí o creá una.</p>
+    <div id="lists" class="tiles tgrid"></div>
+    <div class="note" id="yt">Links de YouTube: el celular no puede bajarlos solo. Bajalos con Mezclón en la PC y pasá la carpeta de música al celular.</div>
   </section>
 
   <section id="p-det" class="page">
@@ -70,6 +57,10 @@
       <button id="d-pin" class="btn sq" aria-label="Fijar">📌</button>
       <button id="d-dup" class="btn sq" aria-label="Duplicar">⧉</button>
       <button id="d-del" class="btn sq" aria-label="Borrar">🗑</button>
+    </div>
+    <div class="row sm">
+      <label class="btn">+ Canciones<input id="d-files" type="file" multiple hidden></label>
+      <label class="btn">+ Carpeta<input id="d-dir" type="file" webkitdirectory multiple hidden></label>
     </div>
     <ul id="d-lib" class="srows"></ul>
   </section>
@@ -136,6 +127,13 @@
   <button id="m-play" aria-label="Pausa / play">⏸</button><button id="m-skip" aria-label="Mezclar ya">⏭</button>
   <i><b id="m-bar"></b></i>
 </div>
+<div id="pick" hidden><div class="card">
+  <h3>¿A qué lista van?</h3>
+  <div id="pk-sub" class="note"></div>
+  <label class="opt" id="pk-old">Una lista que ya tenés<select id="pk-sel"></select></label>
+  <label class="opt">O una lista nueva<input id="pk-new" type="text" maxlength="60" placeholder="Nombre de la lista nueva"></label>
+  <div class="row"><button id="pk-ok" class="btn pri">Agregar</button><button id="pk-cancel" class="btn">Cancelar</button></div>
+</div></div>
 <div id="edit" hidden><div class="card">
   <h3>Editar lista</h3>
   <label class="opt">Nombre<input id="e-name" type="text" maxlength="60"></label>

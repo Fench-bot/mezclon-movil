@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.5.0 «Solo listas»
+- Se fue la pestaña «Canciones»: la Biblioteca muestra solo tus listas (también desaparece «Toda la música»).
+- Al agregar canciones o una carpeta, la app pregunta a qué lista van (una que ya tenés o una nueva). Dentro de una lista hay «+ Canciones» y «+ Carpeta» que suman directo a ella.
+- Una canción que ya no está en ninguna lista se borra del teléfono (libera espacio); al borrar una lista pasa lo mismo con las que quedaban solo ahí.
+- Las canciones sueltas de versiones anteriores se juntan en una lista llamada «Sin lista».
+- Inicio: «Escuchadas recientemente» ahora muestra tus listas (la última que escuchaste permite retomar donde quedaste).
+- «Nueva lista» crea una lista vacía.
+
 ## 0.4.1 «Más liviano»
 - Solo se redibuja la pantalla que se está viendo: con miles de canciones, cada cambio de tema ya no reconstruye todas las listas (menos procesador y batería).
 - El visualizador de «Sonando» deja de despertar el teléfono 60 veces por segundo cuando estás en otra pantalla.
