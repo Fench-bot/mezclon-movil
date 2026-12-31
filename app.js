@@ -122,7 +122,7 @@ async function analyzeBlob(blob) {
 
 // ---------------------------------------------------------------- biblioteca
 const activeLib = () => { const l = S.lists.find(x => x.id === S.listId); return l ? S.lib.filter(t => l.ids.includes(t.id)) : S.lib; };
-async function addFiles(files, listId) {
+async function addFiles(files, listId, titulo) {
   initAudio();
   const lst = S.lists.find(x => x.id === listId), added = [];
   const all = [...files];
@@ -133,7 +133,7 @@ async function addFiles(files, listId) {
   const busy = $("busy"); busy.hidden = false;
   let ok = 0, dup = 0, bad = [], over = 0, i = 0;
   for (const f of list) {
-    i++; busy.textContent = "Analizando " + i + " de " + list.length + ": " + cleanName(f.name);
+    i++; busy.textContent = titulo || "Analizando " + i + " de " + list.length + ": " + cleanName(f.name);
     const same = S.lib.find(t => t.size === f.size && t.name === cleanName(f.name));
     if (same) { dup++; if (lst && !lst.ids.includes(same.id)) { lst.ids.push(same.id); added.push(same.id); } continue; }
     if (S.maxTracks && S.lib.length >= S.maxTracks) { over = list.length - i + 1; break; }
@@ -148,7 +148,7 @@ async function addFiles(files, listId) {
   busy.hidden = true;
   if (lst) { try { await DB.putList(lst); } catch (e) { } }
   let msg = (lst ? added.length : ok) + " canciones agregadas" + (lst ? " a «" + lst.name + "»" : ""); if (skipped) msg += " · " + skipped + " archivos que no son música"; if (dup) msg += " · " + dup + " ya estaban en el teléfono"; if (bad.length) msg += " · " + bad.length + " con error"; if (over) msg += " · " + over + " sin agregar: llegaste al máximo de " + S.maxTracks + " (se cambia en Ajustes)";
-  toast(msg, 7000);
+  if (!titulo) toast(msg, 7000);
   if (bad.length) showLog("No se pudieron agregar (toca para cerrar):\n" + bad.join("\n") + (bad.some(x => /webm|opus/i.test(x)) ? "\n\nSi son .webm, es posible que este iPhone no los pueda leer; convertilos a mp3 o m4a en la PC." : ""));
   storageInfo(); renderLib();
   return added;
@@ -197,6 +197,68 @@ async function dupList(id) {
 }
 async function togglePin(id) {
   const l = S.lists.find(x => x.id === id); if (!l) return; l.pin = !l.pin; await DB.putList(l); renderLib();
+}
+
+// ---------------------------------------------------------------- listas que llegan y que salen
+function uniqueName(n) { let x = n, i = 2; while (S.lists.some(l => l.name === x)) x = n.slice(0, 54) + " (" + i++ + ")"; return x; }
+async function newListWith(name, desc, cover) {
+  const l = { id: "l" + Date.now(), name: uniqueName(name), ids: [], desc: desc || "", cover: cover || "", pin: false, last: 0 };
+  await DB.putList(l); S.lists.push(l); return l;
+}
+async function openPackage(file) {
+  initAudio(); showPage("lista"); const busy = $("busy"); busy.hidden = false; busy.textContent = "Abriendo la lista…";
+  let p; try { p = await PAQ.leer(file); } catch (e) { busy.hidden = true; return toast(e.message, 7000); }
+  let cover = ""; if (p.portada) { try { cover = await loadCover(p.portada); } catch (e) { } }
+  const l = await newListWith(p.nombre, p.desc, cover);
+  let fail = 0, i = 0;
+  for (const tema of p.temas) {
+    i++;
+    try {
+      if (tema.y && S.lib.some(x => x.yt === tema.y)) { l.ids.push(S.lib.find(x => x.yt === tema.y).id); await DB.putList(l); continue; }
+      const buf = await (await p.sacar(tema.f)).arrayBuffer(), ext = tema.f.slice(tema.f.lastIndexOf("."));
+      const f = new File([buf], tema.t.replace(/[\\/]/g, "-") + ext, { type: "audio/" + ext.slice(1) });
+      const got = await addFiles([f], l.id, "Importando «" + l.name + "»: " + i + " de " + p.temas.length);
+      if (!got || !got.length) { fail++; continue; }
+      const t = S.lib.find(x => x.id === got[0]); if (tema.y && t && !t.yt) { t.yt = tema.y; await DB.put(t); }
+    } catch (e) { console.warn(e); fail++; }
+  }
+  busy.hidden = true;
+  if (!l.ids.length) { await DB.delList(l.id); S.lists = S.lists.filter(x => x !== l); renderLib(); return toast("No pude guardar ninguna canción de esa lista", 7000); }
+  toast("«" + l.name + "» lista: " + l.ids.length + " temas" + (fail ? " · " + fail + " no se pudieron leer" : ""), 7000);
+  openDet(l.id);
+}
+async function shareList(id) {
+  const l = listById(id), items = l.ids.map(i => S.lib.find(t => t.id === i)).filter(Boolean);
+  if (!items.length) return toast("La lista está vacía");
+  const busy = $("busy-d"); busy.hidden = false;
+  try {
+    const files = [], temas = [];
+    items.forEach((t, i) => {
+      const ext = (/\.(mp3|m4a|aac|wav|flac|ogg|opus|webm|mp4|aif|aiff)$/i.exec(t.blob.name || "") || [".mp3"])[0].toLowerCase();
+      const dentro = "audio/" + String(i + 1).padStart(3, "0") + ext;
+      files.push([dentro, t.blob]); temas.push({ f: dentro, t: t.name, y: t.yt || "" });
+    });
+    if (l.cover) files.push(["portada.jpg", await (await fetch(l.cover)).blob()]);
+    files.push(["lista.json", new Blob([JSON.stringify({ app: "mezclon", v: 1, n: l.name, d: l.desc || "", t: temas })])]);
+    const blob = await PAQ.zip(files, (i, n) => busy.textContent = "Preparando " + i + " de " + n + "…");
+    const file = new File([blob], (l.name.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "Lista") + ".mezclon", { type: "application/octet-stream" });
+    busy.hidden = true;
+    const guardar = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+    const opciones = [["Guardar archivo", guardar]];
+    // «Compartir» necesita un toque nuevo: por eso se ofrece recién cuando el archivo está listo
+    if (navigator.canShare && navigator.canShare({ files: [file] })) opciones.unshift(["Compartir", async () => { try { await navigator.share({ files: [file], title: l.name }); } catch (e) { if (!e || e.name !== "AbortError") guardar(); } }]);
+    menu(l.name + " · " + Math.max(1, Math.round(file.size / 1e6)) + " MB", opciones);
+  } catch (e) { busy.hidden = true; toast(e.message || "No pude preparar la lista", 6000); }
+}
+async function importCode(texto) {
+  let p; try { p = await PAQ.codigo(texto); } catch (e) { toast(e.message, 6000); return false; }
+  const found = [], missing = [];
+  for (const tema of p.temas) { const t = PAQ.parecida(tema, S.lib); if (t) { if (!found.includes(t.id)) found.push(t.id); } else missing.push(tema.t); }
+  if (!found.length) { toast("No tenés guardada ninguna canción de esa lista. Pedí el archivo de la lista.", 8000); return false; }
+  const l = await newListWith(p.nombre, p.desc); l.ids = found; await DB.putList(l); openDet(l.id);
+  toast("«" + l.name + "»: " + found.length + " de " + p.temas.length + " temas", 6000);
+  if (missing.length) showLog("Faltan en este teléfono (toca para cerrar):\n" + missing.join("\n"));
+  return true;
 }
 
 // ---------------------------------------------------------------- portadas, inicio, biblioteca de listas, detalle
@@ -686,8 +748,11 @@ async function boot() {
   $("s-sleep").onchange = e => { const m = +e.target.value; S.sleepAt = m ? Date.now() + m * 60000 : 0; sleepCheck(); };
   $("b-wrap").onclick = showWrapped;
   $("ql").oninput = renderLists; $("b-lsort").onclick = () => { S.lsort = S.lsort === "n" ? "az" : "n"; cfgSave(); renderLists(); }; $("b-lview").onclick = () => { S.lview = S.lview === "grid" ? "rows" : "grid"; cfgSave(); renderLists(); };
-  $("d-back").onclick = () => showPage("lista"); $("d-edit").onclick = openEdit; $("d-pin").onclick = () => togglePin(S.detId); $("d-more").onclick = () => { const l = listById(S.detId); menu(l.name, [["Duplicar lista", () => dupList(l.id)], ["Borrar lista", () => deleteListId(l.id), true]]); };
+  $("d-back").onclick = () => showPage("lista"); $("d-edit").onclick = openEdit; $("d-pin").onclick = () => togglePin(S.detId); $("d-more").onclick = () => { const l = listById(S.detId); menu(l.name, [["Compartir lista", () => shareList(l.id)], ["Duplicar lista", () => dupList(l.id)], ["Borrar lista", () => deleteListId(l.id), true]]); };
   $("d-play").onclick = () => { const l = listById(S.detId); const items = l.ids.map(id => S.lib.find(t => t.id === id)).filter(Boolean); if (!items.length) return toast("La lista está vacía"); S.listId = l.id; S.sel.clear(); touchList(l); playNow(S.smart ? items[Math.floor(Math.random() * items.length)] : items[0]); };
+  $("f-paq").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) openPackage(f); };
+  $("b-code").onclick = () => { $("c-text").value = ""; $("code").hidden = false; };
+  $("c-cancel").onclick = () => $("code").hidden = true; $("c-ok").onclick = async () => { if (await importCode($("c-text").value)) $("code").hidden = true; };
   $("e-cancel").onclick = () => $("edit").hidden = true; $("e-ok").onclick = saveEdit; $("e-noimg").onclick = () => { editImg = ""; paintCv($("e-cv"), $("e-name").value || "?", ""); };
   $("e-name").oninput = () => { if (!editImg) paintCv($("e-cv"), $("e-name").value || "?", ""); };
   $("e-img").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; try { editImg = await loadCover(f); paintCv($("e-cv"), "", editImg); } catch (er) { toast("No pude abrir esa imagen"); } };
@@ -712,7 +777,7 @@ async function boot() {
   if (orph.length) { let l = S.lists.find(x => x.id === "l-sinlista"); if (!l) { l = { id: "l-sinlista", name: "Sin lista", ids: [], desc: "Canciones que tenías sueltas", cover: "", pin: false, last: 0 }; S.lists.push(l); } l.ids.push(...orph.map(t => t.id)); try { await DB.putList(l); } catch (e) { } }
   renderLib(); storageInfo(); showResume();
   registerSW();
-  window.__mm = { S, openDet, listsSorted, showPage, renderLib, askList, addToList, pruneOrphans, makeWrapped, sleepCheck, activeLib, plan, tick, addFiles, playNow, skip, prev, posAt, get ctx() { return ctx; }, get master() { return master; } };
+  window.__mm = { S, openPackage, shareList, importCode, openDet, listsSorted, showPage, renderLib, askList, addToList, pruneOrphans, makeWrapped, sleepCheck, activeLib, plan, tick, addFiles, playNow, skip, prev, posAt, get ctx() { return ctx; }, get master() { return master; } };
 }
 
 // ---------------------------------------------------------------- actualizaciones (PWA)

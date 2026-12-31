@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.7.0 «Al bolsillo»
+- «Abrir lista recibida»: abre el archivo que manda Mezclón PC (por QR en el Wi-Fi o copiado) u otro celular, con las canciones, el orden y la portada.
+- Compartir lista (menú «…» de la lista): arma un archivo para mandar a otro celular o a la PC.
+- «Pegar código»: arma una lista a partir de un código de la PC con las canciones que ya tengas, y dice cuáles faltan.
+
 ## 0.6.0 «Cara nueva»
 - El mismo estilo que Mezclón en la PC: Fira Sans y Anton, esquinas casi rectas, íconos propios.
 - Sonando: dos decks, uno arriba del otro, con el tema que suena y el siguiente (título, tiempo, tonalidad, BPM y avance).

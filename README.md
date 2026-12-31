@@ -1,4 +1,4 @@
-# Mezclón Móvil 0.6.0 (prueba)
+# Mezclón Móvil 0.7.0 (prueba)
 
 Auto-DJ que corre en el navegador del celular y funciona sin internet. Separado de Mezclón (PC).
 

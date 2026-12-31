@@ -38,6 +38,10 @@
       <label class="btn pri">+ Canciones<input id="f-files" type="file" multiple hidden></label>
       <label class="btn">+ Carpeta<input id="f-dir" type="file" webkitdirectory multiple hidden></label>
     </div>
+    <div class="row">
+      <label class="btn">Abrir lista recibida<input id="f-paq" type="file" hidden></label>
+      <button id="b-code" class="btn">Pegar código</button>
+    </div>
     <div class="row sm">
       <input id="ql" type="search" placeholder="Buscar lista…" autocomplete="off">
       <button id="b-lsort" class="btn sq" aria-label="Ordenar"><span id="b-lsort-t">A–Z</span><svg class="ic " aria-hidden="true"><use href="#i-sort"/></svg></button>
@@ -59,6 +63,7 @@
       <button id="d-more" class="btn sq" aria-label="Más opciones"><svg class="ic " aria-hidden="true"><use href="#i-more"/></svg></button>
     </div>
     <p class="note" id="d-hint">Tocá un tema: arranca ahí y la IA elige los siguientes.</p>
+    <div id="busy-d" class="note" hidden></div>
     <ul id="d-lib" class="srows"></ul>
     <div class="row">
       <label class="btn">+ Canciones<input id="d-files" type="file" multiple hidden></label>
@@ -132,6 +137,12 @@
   <i><b id="m-bar"></b></i>
 </div>
 <div id="menu" hidden><div class="card"><h3 id="mn-title"></h3><div id="mn-items"></div></div></div>
+<div id="code" hidden><div class="card">
+  <h3>Pegar código de lista</h3>
+  <p class="note">Arma la lista con las canciones que ya tengas en este teléfono.</p>
+  <textarea id="c-text" rows="4" placeholder="MEZCLON1:…"></textarea>
+  <div class="row"><button id="c-ok" class="btn pri">Armar lista</button><button id="c-cancel" class="btn">Cancelar</button></div>
+</div></div>
 <div id="pick" hidden><div class="card">
   <h3>¿A qué lista van?</h3>
   <div id="pk-sub" class="note"></div>
@@ -155,6 +166,7 @@
   <button data-p="ajustes"><svg class="ic " aria-hidden="true"><use href="#i-set"/></svg>Ajustes</button>
 </nav>
 <script src="version.js"></script>
+<script src="paquete.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
