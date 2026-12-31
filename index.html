@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101218" id="tc">
+<meta name="theme-color" content="#12141b" id="tc">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Mezclón Móvil</title>
@@ -13,7 +13,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><img src="icons/logo-96.png" alt="" width="34" height="34"><h1>MEZCLÓN</h1><span class="tag">MÓVIL</span><span id="ver"></span><span id="net"></span></header>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></symbol><symbol id="i-lib" viewBox="0 0 24 24"><path d="M4 4h3v16H4zM10 4h3v16h-3zM15 5l3-1 4 15-3 1z"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></symbol><symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5h2.4v14H6zM20 5v14L9.5 12z"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path d="M15.6 5H18v14h-2.4zM4 5l10.5 7L4 19z"/></symbol><symbol id="i-disc" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 3a9 9 0 100 18 9 9 0 000-18zm0 6a3 3 0 110 6 3 3 0 010-6z"/></symbol><symbol id="i-set" viewBox="0 0 24 24"><path d="M3 6h10v2H3zM17 6h4v2h-4zM14 4h2v6h-2zM3 16h4v2H3zM11 16h10v2H11zM8 14h2v6H8z"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 17.5V20h2.5l11-11L15 6.5zM16.5 5L19 7.5 20.5 6 18 3.5z"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M8 3h8l-1 7 3 4h-5v7h-2v-7H6l3-4z"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 10a2 2 0 110 4 2 2 0 010-4zm7 0a2 2 0 110 4 2 2 0 010-4zm7 0a2 2 0 110 4 2 2 0 010-4z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><path d="M4 6h16v2H4zM4 11h16v2H4zM4 16h16v2H4z"/></symbol><symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 4l4 5H9v11H7V9H4zM16 20l-4-5h3V4h2v11h3z"/></symbol></svg>
+<header><img src="icons/logo-96.png" alt="" width="34" height="34"><h1>MEZCL<b>Ó</b>N</h1><span class="tag">MÓVIL</span><span id="ver"></span><span id="net"></span></header>
 <div id="toast" hidden></div>
 
 <main>
@@ -39,8 +40,8 @@
     </div>
     <div class="row sm">
       <input id="ql" type="search" placeholder="Buscar lista…" autocomplete="off">
-      <button id="b-lsort" class="btn sq" aria-label="Ordenar">A–Z ⇅</button>
-      <button id="b-lview" class="btn sq" aria-label="Vista">▦</button>
+      <button id="b-lsort" class="btn sq" aria-label="Ordenar"><span id="b-lsort-t">A–Z</span><svg class="ic " aria-hidden="true"><use href="#i-sort"/></svg></button>
+      <button id="b-lview" class="btn sq" aria-label="Vista"><svg class="ic v-grid" aria-hidden="true"><use href="#i-grid"/></svg><svg class="ic v-rows" aria-hidden="true"><use href="#i-rows"/></svg></button>
     </div>
     <div id="busy" hidden></div>
     <p id="empty-l" class="note" hidden>Todavía no tenés listas: tocá «+ Canciones» y elegí o creá una.</p>
@@ -52,40 +53,43 @@
     <button id="d-back" class="back">‹ Biblioteca</button>
     <div class="dhead"><div id="d-cv" class="cv"></div><div class="dtx"><h2 id="d-name"></h2><div id="d-desc" class="mu"></div><div id="d-info" class="mu"></div></div></div>
     <div class="row dact">
-      <button id="d-play" class="btn pri">▶ Mezclar</button>
-      <button id="d-edit" class="btn sq" aria-label="Editar">✎</button>
-      <button id="d-pin" class="btn sq" aria-label="Fijar">📌</button>
-      <button id="d-dup" class="btn sq" aria-label="Duplicar">⧉</button>
-      <button id="d-del" class="btn sq" aria-label="Borrar">🗑</button>
+      <button id="d-play" class="btn pri"><svg class="ic " aria-hidden="true"><use href="#i-play"/></svg>Mezclar</button>
+      <button id="d-edit" class="btn sq" aria-label="Editar"><svg class="ic " aria-hidden="true"><use href="#i-edit"/></svg></button>
+      <button id="d-pin" class="btn sq" aria-label="Fijar"><svg class="ic " aria-hidden="true"><use href="#i-pin"/></svg></button>
+      <button id="d-more" class="btn sq" aria-label="Más opciones"><svg class="ic " aria-hidden="true"><use href="#i-more"/></svg></button>
     </div>
-    <div class="row sm">
+    <p class="note" id="d-hint">Tocá un tema: arranca ahí y la IA elige los siguientes.</p>
+    <ul id="d-lib" class="srows"></ul>
+    <div class="row">
       <label class="btn">+ Canciones<input id="d-files" type="file" multiple hidden></label>
       <label class="btn">+ Carpeta<input id="d-dir" type="file" webkitdirectory multiple hidden></label>
     </div>
-    <ul id="d-lib" class="srows"></ul>
   </section>
 
   <section id="p-suena" class="page">
-    <div id="now">
-      <div id="art"><img src="icons/icon-512.png" alt=""><div class="cvbg"></div></div>
-      <h2 id="n-title">Nada sonando</h2>
-      <div id="n-meta"></div>
-      <div id="n-move"></div>
-      <div id="bar"><i id="bar-i"></i></div>
-      <div id="n-time"><span id="t-cur">0:00</span><span id="t-tot">0:00</span></div>
-      <div id="n-next"></div>
-      <canvas id="viz" width="360" height="90"></canvas>
+    <div id="decks">
+      <div class="deck" id="dk0">
+        <div class="dk-top"><b>DECK 1</b><span class="dk-state"></span></div>
+        <div class="dk-main"><div class="dk-tx"><div class="dk-title"></div><div class="dk-sub"></div></div><div class="dk-bpm"><span></span><small> BPM</small></div></div>
+        <div class="dk-bar"><i></i></div>
+      </div>
+      <div class="deck" id="dk1">
+        <div class="dk-top"><b>DECK 2</b><span class="dk-state"></span></div>
+        <div class="dk-main"><div class="dk-tx"><div class="dk-title"></div><div class="dk-sub"></div></div><div class="dk-bpm"><span></span><small> BPM</small></div></div>
+        <div class="dk-bar"><i></i></div>
+      </div>
     </div>
     <button id="b-resume" class="btn pri" hidden></button>
-    <div class="row sm"><label class="opt sl">Dormir
-      <select id="s-sleep"><option value="0">Apagado</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option><option value="90">90 min</option></select></label>
-      <button id="b-wrap" class="btn">Resumen del set</button></div>
-    <div id="sleepleft" class="note"></div>
-    <label class="opt vol">Volumen <input id="r-vol" type="range" min="0" max="1" step="0.01"></label>
     <div class="ctl">
-      <button id="b-play" class="big">▶</button>
-      <button id="b-skip" class="btn">Mezclar ya ⏭</button>
+      <button id="b-prev" class="ib" aria-label="Anterior"><svg class="ic " aria-hidden="true"><use href="#i-prev"/></svg></button>
+      <button id="b-play" class="big" aria-label="Pausa / play"><svg class="ic i-off" aria-hidden="true"><use href="#i-play"/></svg><svg class="ic i-on" aria-hidden="true"><use href="#i-pause"/></svg></button>
+      <button id="b-skip" class="ib" aria-label="Pasar (mezcla ya)"><svg class="ic " aria-hidden="true"><use href="#i-next"/></svg></button>
     </div>
+    <div class="row">
+      <select id="s-sleep" class="btn" aria-label="Temporizador para dormir"><option value="0">Dormir: apagado</option><option value="15">Dormir: 15 min</option><option value="30">Dormir: 30 min</option><option value="45">Dormir: 45 min</option><option value="60">Dormir: 60 min</option><option value="90">Dormir: 90 min</option></select>
+      <button id="b-wrap" class="btn">Resumen del set</button>
+    </div>
+    <div id="sleepleft" class="note"></div>
   </section>
 
   <section id="p-ajustes" class="page">
@@ -124,9 +128,10 @@
 <div id="mini" hidden>
   <div id="m-cv" class="cv"></div>
   <div class="mtx"><b id="m-t"></b><span id="m-s"></span></div>
-  <button id="m-play" aria-label="Pausa / play">⏸</button><button id="m-skip" aria-label="Mezclar ya">⏭</button>
+  <button id="m-prev" aria-label="Anterior"><svg class="ic " aria-hidden="true"><use href="#i-prev"/></svg></button><button id="m-play" aria-label="Pausa / play"><svg class="ic i-off" aria-hidden="true"><use href="#i-play"/></svg><svg class="ic i-on" aria-hidden="true"><use href="#i-pause"/></svg></button><button id="m-skip" aria-label="Pasar (mezcla ya)"><svg class="ic " aria-hidden="true"><use href="#i-next"/></svg></button>
   <i><b id="m-bar"></b></i>
 </div>
+<div id="menu" hidden><div class="card"><h3 id="mn-title"></h3><div id="mn-items"></div></div></div>
 <div id="pick" hidden><div class="card">
   <h3>¿A qué lista van?</h3>
   <div id="pk-sub" class="note"></div>
@@ -144,10 +149,10 @@
   <div class="row"><button id="e-ok" class="btn pri">Guardar</button><button id="e-cancel" class="btn">Cancelar</button></div>
 </div></div>
 <nav>
-  <button data-p="inicio" class="on"><span>⌂</span>Inicio</button>
-  <button data-p="lista"><span>▤</span>Biblioteca</button>
-  <button data-p="suena"><span>♫</span>Sonando</button>
-  <button data-p="ajustes"><span>⚙</span>Ajustes</button>
+  <button data-p="inicio" class="on"><svg class="ic " aria-hidden="true"><use href="#i-home"/></svg>Inicio</button>
+  <button data-p="lista"><svg class="ic " aria-hidden="true"><use href="#i-lib"/></svg>Biblioteca</button>
+  <button data-p="suena"><svg class="ic " aria-hidden="true"><use href="#i-disc"/></svg>Sonando</button>
+  <button data-p="ajustes"><svg class="ic " aria-hidden="true"><use href="#i-set"/></svg>Ajustes</button>
 </nav>
 <script src="version.js"></script>
 <script src="app.js"></script>

@@ -67,14 +67,15 @@ const DB = {
 const S = {
   lib: [], lists: [], listId: "", sel: new Set(),
   genre: "general", arc: "ola", smart: true, harm: true, wake: true, theme: "auto", lsort: "az", lview: "grid", tab: "listas", detId: null,
-  q: "", sort: "add", hist: [], playSec: 0, sleepAt: 0, maxTracks: 500, beats: 16, frac: 0.85, off: [], eq: [0, 0, 0], vol: 0.9,
+  q: "", sort: "add", hist: [], playSec: 0, sleepAt: 0, maxTracks: 500, beats: 16, frac: 0.85, off: [], eq: [0, 0, 0],
   playing: false, played: new Set(), setN: 0, cur: null, nxt: null, planning: false, wl: null,
+  slot: 0, peek: null, queue: [], back: [], lastT: null, returning: null, going: false,
 };
 const cfgLoad = () => { try { Object.assign(S, JSON.parse(localStorage.getItem("mm-cfg") || "{}")); } catch (e) { } };
-const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake, sort: S.sort, maxTracks: S.maxTracks, beats: S.beats, frac: S.frac, off: S.off, eq: S.eq, vol: S.vol, theme: S.theme, lsort: S.lsort, lview: S.lview })); } catch (e) { } };
+const cfgSave = () => { try { localStorage.setItem("mm-cfg", JSON.stringify({ genre: S.genre, arc: S.arc, smart: S.smart, harm: S.harm, wake: S.wake, sort: S.sort, maxTracks: S.maxTracks, beats: S.beats, frac: S.frac, off: S.off, eq: S.eq, theme: S.theme, lsort: S.lsort, lview: S.lview })); } catch (e) { } };
 
 // ---------------------------------------------------------------- audio
-let ctx, master, echoIn, echoDelay, eqN = [], volN, keepEl, actx, ana, anaData;
+let ctx, master, echoIn, echoDelay, eqN = [], volN, keepEl, actx;
 function initAudio() {
   if (ctx) return;
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });
@@ -84,7 +85,6 @@ function initAudio() {
   volN = ctx.createGain();
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -4; comp.knee.value = 0; comp.ratio.value = 20; comp.attack.value = 0.003; comp.release.value = 0.25;
-  ana = ctx.createAnalyser(); ana.fftSize = 256; ana.smoothingTimeConstant = 0.8; anaData = new Uint8Array(ana.frequencyBinCount); comp.connect(ana);
   master.connect(eqN[0]); eqN[0].connect(eqN[1]); eqN[1].connect(eqN[2]); eqN[2].connect(volN); volN.connect(comp);
   applySound();
   // La salida va por un <audio>: así el sistema lo trata como reproducción de música y no la corta al apagar la pantalla
@@ -99,7 +99,7 @@ function initAudio() {
   echoIn.connect(echoDelay); echoDelay.connect(lp); lp.connect(fb); fb.connect(echoDelay); lp.connect(master);
   ctx.onstatechange = () => { if (ctx.state === "interrupted" || (ctx.state === "suspended" && S.playing && !S.userPaused)) ctx.resume().catch(() => { }); };
 }
-function applySound() { if (!ctx) return; eqN.forEach((n, i) => n.gain.value = S.eq[i]); volN.gain.value = S.vol * S.vol; }
+function applySound() { if (!ctx) return; eqN.forEach((n, i) => n.gain.value = S.eq[i]); volN.gain.value = 0.81; }   // el volumen se maneja con los botones del teléfono
 
 const worker = new Worker("analysis.js");
 let wid = 0; const wpend = new Map();
@@ -203,7 +203,15 @@ async function togglePin(id) {
 const hash = str => { let h = 7; for (const c of String(str)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 const grad = str => { const h = hash(str) % 360; return "linear-gradient(135deg,hsl(" + h + " 75% 58%),hsl(" + ((h + 55) % 360) + " 80% 42%))"; };
 function paintCv(el, name, cover, glyph) {
-  el.style.backgroundImage = cover ? "url(" + cover + ")" : grad(name); el.textContent = cover ? "" : (glyph || (String(name).trim().charAt(0) || "♫").toUpperCase());
+  el.style.backgroundImage = cover ? "url(" + cover + ")" : grad(name); el.textContent = cover ? "" : (glyph || (String(name).trim().charAt(0) || "M").toUpperCase());
+}
+const icon = (n, c = "") => '<svg class="ic ' + c + '" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
+function setPlay(on) { for (const id of ["b-play", "m-play"]) $(id).classList.toggle("on", on); renderDecks(); }
+// menú de abajo (las opciones de «…»)
+function menu(title, items) {
+  $("mn-title").textContent = title; const box = $("mn-items"); box.innerHTML = "";
+  for (const [label, fn, warn] of [...items, ["Cancelar", null]]) { const b = document.createElement("button"); b.className = "btn" + (warn ? " warn" : ""); b.textContent = label; b.onclick = () => { $("menu").hidden = true; fn && fn(); }; box.appendChild(b); }
+  $("menu").onclick = e => { if (e.target === $("menu")) $("menu").hidden = true; }; $("menu").hidden = false;
 }
 const listById = id => id ? S.lists.find(x => x.id === id) : null;
 const listsSorted = () => [...S.lists].sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (S.lsort === "n" ? b.ids.length - a.ids.length : a.name.localeCompare(b.name)));
@@ -211,7 +219,7 @@ function listDur(l) { let t = 0; for (const id of l.ids) { const x = S.lib.find(
 const durTxt = s => s >= 3600 ? Math.floor(s / 3600) + " h " + String(Math.round(s % 3600 / 60)).padStart(2, "0") + " min" : Math.round(s / 60) + " min";
 function tileEl(l, mode) {
   const d = document.createElement("div"); d.className = "tile"; const cv = document.createElement("div"); cv.className = "cv"; paintCv(cv, l.name, l.cover);
-  const tx = document.createElement("div"); const n = document.createElement("span"); n.textContent = (l.pin ? "📌 " : "") + l.name; tx.appendChild(n);
+  const tx = document.createElement("div"); const n = document.createElement("span"); n.textContent = l.name; if (l.pin) n.insertAdjacentHTML("afterbegin", icon("pin", "pinned")); tx.appendChild(n);
   if (mode !== "mini") { const sm = document.createElement("small"); sm.textContent = l.ids.length + (l.ids.length === 1 ? " tema" : " temas"); tx.appendChild(sm); }
   d.append(cv, tx); d.onclick = () => openDet(l.id); return d;
 }
@@ -223,7 +231,7 @@ function renderHome() {
   let r = null; try { r = JSON.parse(localStorage.getItem("mm-resume") || "null"); } catch (e) { }
   for (const l of rec) {
     const d = tileEl(l), small = d.querySelector("small"), t = r && r.list === l.id && S.lib.find(x => x.id === r.id);
-    if (t) { small.textContent = "retomar en " + fmt(r.pos); d.onclick = () => { S.played = new Set(r.played || []); S.setN = r.setN || 0; S.listId = l.id; $("b-play").textContent = "⏸"; touchList(l); playNow(t, r.pos); }; }
+    if (t) { small.textContent = "retomar en " + fmt(r.pos); d.onclick = () => { S.played = new Set(r.played || []); S.setN = r.setN || 0; S.listId = l.id; setPlay(true); touchList(l); playNow(t, r.pos); }; }
     el.appendChild(d);
   }
 }
@@ -231,10 +239,10 @@ async function touchList(l) { if (!l) return; l.last = Date.now(); try { await D
 function renderLists() {
   const q = $("ql").value.trim().toLowerCase(), box = $("lists"); box.innerHTML = "";
   box.className = "tiles " + (S.lview === "grid" ? "tgrid" : "rows");
-  $("b-lsort").textContent = (S.lsort === "n" ? "Más temas" : "A–Z") + " ⇅"; $("b-lview").textContent = S.lview === "grid" ? "☰" : "▦";
+  $("b-lsort-t").textContent = S.lsort === "n" ? "Más temas" : "A–Z"; $("b-lview").classList.toggle("is-grid", S.lview === "grid");
   $("empty-l") && ($("empty-l").hidden = S.lists.length > 0);
   for (const l of listsSorted().filter(l => !q || l.name.toLowerCase().includes(q))) box.appendChild(tileEl(l));
-  if (!q) { const d = document.createElement("div"); d.className = "tile"; d.innerHTML = '<div class="cv" style="background:linear-gradient(135deg,var(--ac),var(--mg))">＋</div><div><span>Nueva lista</span><small>vacía; después sumale canciones</small></div>'; d.onclick = newList; box.appendChild(d); }
+  if (!q) { const d = document.createElement("div"); d.className = "tile"; d.innerHTML = '<div class="cv" style="background:linear-gradient(135deg,var(--ac),var(--mg))">' + icon("plus") + '</div><div><span>Nueva lista</span><small>vacía; después sumale canciones</small></div>'; d.onclick = newList; box.appendChild(d); }
 }
 async function newList() {
   const name = (prompt("Nombre de la lista nueva:", "") || "").trim(); if (!name) return;
@@ -246,17 +254,20 @@ function renderDet() {
   paintCv($("d-cv"), l.name, l.cover); $("d-name").textContent = l.name; $("d-desc").textContent = l.desc || "";
   const items = l.ids.map(id => S.lib.find(t => t.id === id)).filter(Boolean);
   $("d-info").textContent = items.length + " temas · " + durTxt(listDur(l));
-  $("d-pin").style.opacity = l.pin ? 1 : .5;
+  $("d-pin").classList.toggle("act", !!l.pin); $("d-hint").hidden = !items.length;
   const ul = $("d-lib"); ul.innerHTML = "";
+  const next = S.listId === l.id ? (S.nxt ? S.nxt.t : S.peek) : null;
   for (const t of items) {
-    const li = document.createElement("li"); li.innerHTML = '<div class="cv"></div><div class="stx"><b></b><small></small></div>' + '<button aria-label="Quitar de la lista">✕</button>';
-    paintCv(li.querySelector(".cv"), t.name); li.querySelector("b").textContent = t.name; if (S.cur && S.cur.t === t) li.querySelector("b").style.color = "var(--ac)";
+    const playing = S.cur && S.cur.t === t;
+    const li = document.createElement("li"); li.innerHTML = '<div class="cv"></div><div class="stx"><b></b><small></small></div><span class="st"></span><button aria-label="Opciones de la canción">' + icon("more") + '</button>';
+    paintCv(li.querySelector(".cv"), t.name); li.querySelector("b").textContent = t.name;
+    li.className = playing ? "on" : t === next ? "sig" : ""; li.querySelector(".st").textContent = playing ? "Sonando" : t === next ? "Sigue" : "";
     li.querySelector("small").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—") + " · " + fmt(t.info.playEnd - t.info.activeStart);
-    li.querySelector(".stx").onclick = li.querySelector(".cv").onclick = () => { S.listId = l.id; S.sel.clear(); touchList(l); playNow(t); };
-    const x = li.querySelector("button"); if (x) x.onclick = async () => {
+    li.onclick = ev => { if (ev.target.closest("button")) return; if (playing) return showPage("suena"); S.listId = l.id; S.sel.clear(); touchList(l); playNow(t); };
+    li.querySelector("button").onclick = () => menu(t.name, [["Quitar de la lista", async () => {
       if (S.cur && S.cur.t === t) return toast("Está sonando");
       l.ids = l.ids.filter(i => i !== t.id); await DB.putList(l); await pruneOrphans(); renderLib();
-    };
+    }, true]]);
     ul.appendChild(li);
   }
 }
@@ -280,13 +291,41 @@ function loadCover(file) {
 function renderMini() {
   const m = $("mini"), on = S.cur && !$("p-suena").classList.contains("on"); m.hidden = !on; if (!on) return;
   const t = S.cur.t; if (m.dataset.id !== t.id) { m.dataset.id = t.id; paintCv($("m-cv"), t.name); $("m-t").textContent = t.name; $("m-s").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—"); }
-  $("m-play").textContent = $("b-play").textContent;
-  if (ctx) { const info = t.info; $("m-bar").style.width = clamp(100 * (posAt(S.cur.d, ctx.currentTime) - info.activeStart) / (info.playEnd - info.activeStart), 0, 100) + "%"; }
+  if (ctx) $("m-bar").style.width = progress(t, posAt(S.cur.d, ctx.currentTime)) + "%";
+}
+const progress = (t, pos) => clamp(100 * (pos - t.info.activeStart) / (t.info.playEnd - t.info.activeStart), 0, 100);
+// el siguiente se elige apenas arranca un tema (así se ve en el deck 2); el audio recién se prepara cerca del final
+function peekNext() {
+  if (!S.cur) return S.peek = null;
+  const L = activeLib(), ok = x => x && x !== S.cur.t && L.includes(x);
+  const q = S.queue.find(ok); if (q) return S.peek = q;
+  if (!ok(S.peek)) S.peek = L.length > 1 ? pickNext(S.cur) : null;
+  return S.peek;
+}
+function paintDeck(i, t, state, pos) {
+  const d = $("dk" + i); d.classList.toggle("empty", !t);
+  d.querySelector(".dk-state").textContent = state;
+  d.querySelector(".dk-title").textContent = t ? t.name : (S.cur ? "No hay otra canción en la lista" : i ? "—" : "Nada sonando");
+  d.querySelector(".dk-sub").textContent = t ? fmt(pos) + " / " + fmt(t.info.playEnd) + " · " + (t.info.key || "—") : "";
+  d.querySelector(".dk-bpm span").textContent = t ? Math.round(t.info.bpm) : "";
+  d.querySelector(".dk-bpm").hidden = !t;
+  d.querySelector(".dk-bar i").style.width = (t && pos > 0 ? progress(t, pos) : 0) + "%";
+}
+function renderDecks() {
+  if (!$("p-suena").classList.contains("on")) return;
+  if (!S.cur || !ctx) { paintDeck(0, null, "", 0); paintDeck(1, null, "", 0); return; }
+  const now = ctx.currentTime, mixing = S.nxt && now >= S.nxt.tm, leaving = !mixing && S.old && now < S.oldUntil && S.oldT;
+  const move = m => m ? " · " + MOVES[m].toLowerCase() : "";
+  paintDeck(S.slot, S.cur.t, !S.playing ? "En pausa" : leaving ? "Entrando" + move(S.cur.mv) : "Sonando", posAt(S.cur.d, now));
+  const o = S.slot ^ 1;
+  if (leaving) paintDeck(o, S.oldT, "Saliendo", posAt(S.old, now));
+  else if (S.nxt) paintDeck(o, S.nxt.t, (mixing ? "Mezclando" : "Siguiente") + move(S.nxt.move), mixing ? posAt(S.nxt.deck, now) : 0);
+  else { const p = peekNext(); paintDeck(o, p, p ? (S.planning ? "Preparando" : "Siguiente") : "", 0); }
 }
 function applyTheme() {
   const r = document.documentElement; if (S.theme === "auto") r.removeAttribute("data-theme"); else r.dataset.theme = S.theme;
   const light = S.theme === "light" || (S.theme === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
-  $("tc").content = light ? "#f2f5fa" : "#101218";
+  $("tc").content = light ? "#f2f5fa" : "#12141b";
 }
 // solo se redibuja lo que se está viendo (con miles de canciones, reconstruir todo en cada cambio de tema pesaba y gastaba batería)
 function renderLib() {
@@ -294,7 +333,7 @@ function renderLib() {
   if (on("p-inicio")) renderHome();
   else if (on("p-lista")) renderLists();
   else if (on("p-det")) renderDet();
-  renderMini();
+  renderMini(); renderDecks();
 }
 
 async function storageInfo() {
@@ -370,12 +409,14 @@ async function startFirst(t, from) {
   const d = mkDeck(t, buf); d.g.gain.value = 1;
   d.t0 = ctx.currentTime + 0.2; d.o = from && from > t.info.cue && from < t.info.playEnd - 5 ? from : t.info.cue; d.rate = 1;
   d.src.start(d.t0, d.o);
-  S.cur = { t, d }; S.nxt = null; S.played.add(t.id); S.setN++; S.playing = true; S.lastMove = null;
+  S.cur = { t, d }; S.nxt = null; S.played.add(t.id); S.setN++; S.playing = true; S.lastMove = null; S.slot = 0; S.peek = null;
+  setPlay(true);
   onTrackChange(); requestWake();
 }
 async function playNow(t, from) {
   if (S.cur) { if (S.nxt) cancelPlan(); killDeck(S.cur.d); killDeck(S.old); S.old = null; S.cur = null; }
-  $("b-play").textContent = "⏸"; showPage("suena");
+  S.queue = []; S.returning = null;
+  setPlay(true); showPage("suena");
   S.userPaused = false; try { await startFirst(t, from); } catch (e) { toast("No pude reproducir esa canción"); console.error(e); }
 }
 
@@ -394,7 +435,8 @@ async function plan(immediate) {
   S.planning = true;
   try {
     const A = S.cur.d, ia = A.t.info;
-    const nt = pickNext(S.cur.d); if (!nt) { S.planning = false; return; }
+    const nt = peekNext(); if (!nt) { S.planning = false; return; }
+    renderDecks();
     const ib = nt.info;
     const buf = await decodeBlob(nt.blob);
     if (!S.cur || S.cur.d !== A) { S.planning = false; return; }
@@ -469,39 +511,32 @@ function schedule(A, B, move, tm, D) {
 function onTrackChange(move) {
   const t = S.cur.t;
   S.hist.push({ name: t.name, bpm: t.info.bpm, key: t.info.key, move: move || "" });
-  $("n-title").textContent = t.name;
-  { const im = $("art").querySelector("img"), cb = $("art").querySelector(".cvbg"); im.style.display = "none"; cb.style.display = "grid"; cb.style.background = grad(t.name); cb.textContent = (t.name.trim().charAt(0) || "♫").toUpperCase(); }
-  $("n-meta").textContent = Math.round(t.info.bpm) + " BPM · " + (t.info.key || "—");
-  $("t-tot").textContent = fmt(t.info.playEnd);
-  updateNext(); renderLib();
+  // historial para «Anterior»: al volver atrás no se anota el tema que se deja
+  if (S.lastT && S.lastT !== t && S.returning !== t) S.back = [...S.back, S.lastT].slice(-200);
+  if (S.returning === t) S.returning = null;
+  S.lastT = t; S.queue = S.queue.filter(x => x !== t); S.peek = null; peekNext();
+  renderLib();
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t.name, artist: "Mezclón", artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
 }
-function updateNext() {
-  $("n-next").textContent = S.nxt ? "Sigue: " + S.nxt.t.name + " · " + MOVES[S.nxt.move].toLowerCase() : "";
-}
+function updateNext() { renderLib(); }
 
 function tick() {
   if (!ctx || !S.cur) return;
   const now = ctx.currentTime, A = S.cur.d;
   // pasó la mitad de la mezcla: el que entra pasa a ser el tema actual
   if (S.nxt && now >= S.nxt.tm + S.nxt.D * 0.5) {
-    S.old = S.cur.d; S.oldUntil = S.nxt.tm + S.nxt.D + 1; S.cur = { t: S.nxt.t, d: S.nxt.deck, mv: S.nxt.move }; S.nxt = null; S.played.add(S.cur.t.id); S.setN++; onTrackChange(S.cur.mv);
+    S.old = S.cur.d; S.oldT = S.cur.t; S.slot ^= 1; S.oldUntil = S.nxt.tm + S.nxt.D + 1; S.cur = { t: S.nxt.t, d: S.nxt.deck, mv: S.nxt.move }; S.nxt = null; S.played.add(S.cur.t.id); S.setN++; onTrackChange(S.cur.mv);
   }
   if (S.playing && ctx.state === "running") S.playSec += 0.4;
   sleepCheck();
   if (S.old && now > S.oldUntil) { killDeck(S.old); S.old = null; }
   const D = S.cur.d, pos = posAt(D, now), info = S.cur.t.info;
-  $("bar-i").style.width = clamp(100 * (pos - info.activeStart) / (info.playEnd - info.activeStart), 0, 100) + "%";
-  $("t-cur").textContent = fmt(pos);
-  renderMini();
-  const mixing = S.nxt && now >= S.nxt.tm; $("art").classList.toggle("mix", !!mixing);
-  $("n-move").textContent = mixing ? MOVES[S.nxt.move] : (S.mixName && now < S.mixNameUntil ? S.mixName : "");
-  if (S.nxt && now >= S.nxt.tm) { S.mixName = MOVES[S.nxt.move]; S.mixNameUntil = S.nxt.tm + S.nxt.D + 4; }
+  renderMini(); renderDecks();
   if ("mediaSession" in navigator) navigator.mediaSession.playbackState = S.playing ? "playing" : "paused";
   if (S.playing && !S.nxt && !S.planning && ctx.state === "running") {
     const remain = info.playEnd - pos;
     if (remain < 120 && activeLib().length > 1) plan(false);
-    else if (remain < 0.5) { S.playing = false; $("b-play").textContent = "▶"; }
+    else if (remain < 0.5) { S.playing = false; setPlay(false); }
   }
 }
 setInterval(tick, 400);
@@ -515,11 +550,11 @@ async function togglePlay() {
   if (!S.cur) { const L = activeLib(); if (!L.length) return toast("Primero agregá canciones"); return playNow(S.smart ? L[Math.floor(Math.random() * L.length)] : L[0]); }
   if (!S.playing && ctx.state === "running" && !S.userPaused) { const L = activeLib(); return playNow(L[Math.floor(Math.random() * L.length)]); }   // el set terminó
   if (S.playing && ctx.state === "running") {
-    S.userPaused = true; S.playing = false; $("b-play").textContent = "▶";
+    S.userPaused = true; S.playing = false; setPlay(false);
     master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(master.gain.value, ctx.currentTime); master.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.35);
     setTimeout(() => { if (S.userPaused) ctx.suspend(); }, 400); saveResume();
   } else {
-    S.userPaused = false; await ctx.resume(); S.playing = true; $("b-play").textContent = "⏸"; requestWake();
+    S.userPaused = false; await ctx.resume(); S.playing = true; setPlay(true); requestWake();
     master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(0, ctx.currentTime); master.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.35);
   }
 }
@@ -533,16 +568,45 @@ function showResume() {
     const r = JSON.parse(localStorage.getItem("mm-resume") || "null"); if (!r) return;
     const t = S.lib.find(x => x.id === r.id); if (!t) return;
     const b = $("b-resume"); b.hidden = false; b.textContent = "Retomar: " + t.name + " (" + fmt(r.pos) + ")";
-    b.onclick = () => { b.hidden = true; S.played = new Set(r.played || []); S.setN = r.setN || 0; if (r.list && S.lists.some(l => l.id === r.list)) S.listId = r.list; $("b-play").textContent = "⏸"; playNow(t, r.pos); };
+    b.onclick = () => { b.hidden = true; S.played = new Set(r.played || []); S.setN = r.setN || 0; if (r.list && S.lists.some(l => l.id === r.list)) S.listId = r.list; setPlay(true); playNow(t, r.pos); };
   } catch (e) { }
 }
+const REINICIO_S = 3;   // pasado este tiempo, «Anterior» primero reinicia el tema (igual que en la PC)
+async function restart() {
+  const t = S.cur.t, buf = S.cur.d.buf;
+  if (S.nxt) cancelPlan();
+  killDeck(S.cur.d); killDeck(S.old); S.old = null;
+  const d = mkDeck(t, buf); d.g.gain.value = 1; d.t0 = ctx.currentTime + 0.05; d.o = t.info.cue; d.src.start(d.t0, d.o);
+  S.cur = { t, d }; renderLib();
+}
+async function prev() {
+  if (!S.cur || S.going) return;
+  if (!S.playing || ctx.state !== "running") return playNow(S.cur.t);
+  const now = ctx.currentTime;
+  if ((S.nxt && now >= S.nxt.tm) || (S.old && now < S.oldUntil)) return toast("Se está mezclando: probá en unos segundos");
+  if (S.returning) return;
+  const L = activeLib(), valid = S.back.filter(x => x !== S.cur.t && L.includes(x));
+  if (posAt(S.cur.d, now) - S.cur.t.info.cue > REINICIO_S || !valid.length) return restart();
+  S.going = true;
+  try {
+    const target = valid[valid.length - 1], actual = S.cur.t;
+    for (let i = 0; i < 40 && S.planning; i++) await new Promise(r => setTimeout(r, 100));
+    const tenia = S.nxt ? S.nxt.t : S.peek;
+    if (S.nxt) cancelPlan();
+    S.back = S.back.slice(0, S.back.lastIndexOf(target));
+    S.queue = [target, actual, ...(tenia && tenia !== target && tenia !== actual ? [tenia] : [])];
+    S.returning = target;
+    await plan(true);
+    if (!S.nxt) { S.queue = []; S.returning = null; await restart(); }   // no quedaba tiempo para mezclar
+  } finally { S.going = false; }
+}
 async function skip() {
-  if (!S.cur) return;
+  if (!S.cur || S.going) return;
   if (S.nxt && ctx.currentTime >= S.nxt.tm) return toast("Ya se está mezclando");
   if (activeLib().length < 2) return toast("Hace falta otra canción");
   for (let i = 0; i < 40 && S.planning; i++) await new Promise(r => setTimeout(r, 100));
-  if (S.nxt) cancelPlan();
-  await plan(true);
+  S.going = true;
+  try { if (S.nxt) cancelPlan(); await plan(true); } finally { S.going = false; }
 }
 
 // ---------------------------------------------------------------- temporizador de sueño
@@ -554,32 +618,15 @@ function sleepCheck() {
   S.sleepAt = 0; $("s-sleep").value = "0"; el.textContent = "";
   if (S.playing && ctx.state === "running") {                      // fundido de 8 s y pausa
     master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(master.gain.value, ctx.currentTime); master.gain.linearRampToValueAtTime(0, ctx.currentTime + 8);
-    S.userPaused = true; S.playing = false; $("b-play").textContent = "▶"; saveResume();
+    S.userPaused = true; S.playing = false; setPlay(false); saveResume();
     setTimeout(() => { if (S.userPaused) ctx.suspend(); }, 8300);
-  }
-}
-
-// ---------------------------------------------------------------- visualizador
-const vz = $("viz"), vg = vz.getContext("2d");
-function drawViz() {
-  if (!ana || document.hidden || !$("p-suena").classList.contains("on")) return setTimeout(drawViz, 600);   // fuera de «Sonando» no se dibuja ni se despierta 60 veces por segundo
-  requestAnimationFrame(drawViz);
-  const W = vz.width, H = vz.height; vg.clearRect(0, 0, W, H);
-  if (S.playing && ctx.state === "running") ana.getByteFrequencyData(anaData); else anaData.fill(0);
-  const bars = 32, bw = W / bars; let sum = 0;
-  for (let i = 0; i < bars; i++) {
-    const lo = Math.floor(Math.pow(i / bars, 1.7) * 100), hi = Math.max(lo + 1, Math.floor(Math.pow((i + 1) / bars, 1.7) * 100));
-    let m = 0; for (let k = lo; k < hi && k < anaData.length; k++) m = Math.max(m, anaData[k]);
-    const v = m / 255, h = Math.max(2, v * (H - 8)); sum += v;
-    const g = vg.createLinearGradient(0, H, 0, 0); g.addColorStop(0, "#19e6ff"); g.addColorStop(1, "#ff3bd4");
-    vg.fillStyle = g; vg.fillRect(i * bw + 2, H - h, bw - 4, h);
   }
 }
 
 // ---------------------------------------------------------------- resumen del set (imagen para compartir)
 async function makeWrapped() {
   if (!S.hist.length) return toast("Primero poné a sonar algo");
-  try { await document.fonts.load("80px Anton"); await document.fonts.load("30px DM"); } catch (e) { }
+  try { await document.fonts.load("80px Anton"); await document.fonts.load("30px Fira"); } catch (e) { }
   const W = 1080, H = 1920, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
   const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#101218"); bg.addColorStop(1, "#1a1d26"); g.fillStyle = bg; g.fillRect(0, 0, W, H);
   const glow = (x, y, col) => { const r = g.createRadialGradient(x, y, 0, x, y, 700); r.addColorStop(0, col); r.addColorStop(1, "transparent"); g.fillStyle = r; g.fillRect(0, 0, W, H); };
@@ -593,17 +640,17 @@ async function makeWrapped() {
   const mv = {}; h.forEach(x => { if (x.move) mv[x.move] = (mv[x.move] || 0) + 1; });
   const top = Object.entries(mv).sort((x, y) => y[1] - x[1])[0];
   const stats = [[String(h.length), "temas"], [String(mins), "minutos"], [String(bpm), "BPM medio"]];
-  stats.forEach(([v, l], i) => { const x = 80 + i * 330; g.fillStyle = "#19e6ff"; g.font = "120px Anton, sans-serif"; g.fillText(v, x, 640); g.fillStyle = "#6f7788"; g.font = "600 36px DM, sans-serif"; g.fillText(l, x, 700); });
-  g.fillStyle = "#ff3bd4"; g.font = "600 40px DM, sans-serif";
+  stats.forEach(([v, l], i) => { const x = 80 + i * 330; g.fillStyle = "#19e6ff"; g.font = "120px Anton, sans-serif"; g.fillText(v, x, 640); g.fillStyle = "#6f7788"; g.font = "600 36px Fira, sans-serif"; g.fillText(l, x, 700); });
+  g.fillStyle = "#ff3bd4"; g.font = "600 40px Fira, sans-serif";
   g.fillText(top ? "Mezcla favorita: " + MOVES[top[0]].toLowerCase() : "Primer tema de la noche", 80, 800);
-  g.fillStyle = "#e9ecf2"; g.font = "700 44px DM, sans-serif"; g.fillText("Lo que sonó", 80, 920);
+  g.fillStyle = "#e9ecf2"; g.font = "700 44px Fira, sans-serif"; g.fillText("Lo que sonó", 80, 920);
   const rows = h.slice(-10); let y = 1000;
   rows.forEach((x, i) => {
-    g.fillStyle = "#6f7788"; g.font = "600 34px DM, sans-serif"; g.fillText(String(h.length - rows.length + i + 1).padStart(2, "0"), 80, y);
-    g.fillStyle = "#e9ecf2"; g.font = "600 38px DM, sans-serif"; let n = x.name; while (g.measureText(n).width > 700 && n.length > 3) n = n.slice(0, -2); if (n !== x.name) n += "…"; g.fillText(n, 170, y);
-    g.fillStyle = "#6f7788"; g.font = "500 30px DM, sans-serif"; g.fillText(Math.round(x.bpm) + " · " + (x.key || "—"), 900, y); y += 76;
+    g.fillStyle = "#6f7788"; g.font = "600 34px Fira, sans-serif"; g.fillText(String(h.length - rows.length + i + 1).padStart(2, "0"), 80, y);
+    g.fillStyle = "#e9ecf2"; g.font = "600 38px Fira, sans-serif"; let n = x.name; while (g.measureText(n).width > 700 && n.length > 3) n = n.slice(0, -2); if (n !== x.name) n += "…"; g.fillText(n, 170, y);
+    g.fillStyle = "#6f7788"; g.font = "500 30px Fira, sans-serif"; g.fillText(Math.round(x.bpm) + " · " + (x.key || "—"), 900, y); y += 76;
   });
-  g.fillStyle = "#6f7788"; g.font = "500 32px DM, sans-serif"; g.fillText("Mezclado automáticamente con Mezclón", 80, 1830);
+  g.fillStyle = "#6f7788"; g.font = "500 32px Fira, sans-serif"; g.fillText("Mezclado automáticamente con Mezclón", 80, 1830);
   return await new Promise(r => c.toBlob(r, "image/png"));
 }
 async function showWrapped() {
@@ -628,36 +675,35 @@ async function boot() {
   $("ver").textContent = "v" + VERSION;
   for (const [k, v] of Object.entries(PROFILES)) { const o = document.createElement("option"); o.value = k; o.textContent = v[0]; $("s-genre").appendChild(o); }
   $("s-genre").value = S.genre; $("s-arc").value = S.arc; $("c-smart").checked = S.smart; $("c-harm").checked = S.harm; $("c-wake").checked = S.wake;
-  $("s-genre").onchange = e => { S.genre = e.target.value; cfgSave(); }; $("s-arc").onchange = e => { S.arc = e.target.value; cfgSave(); };
-  $("c-smart").onchange = e => { S.smart = e.target.checked; cfgSave(); }; $("c-harm").onchange = e => { S.harm = e.target.checked; cfgSave(); };
+  $("s-genre").onchange = e => { S.genre = e.target.value; S.peek = null; cfgSave(); }; $("s-arc").onchange = e => { S.arc = e.target.value; S.peek = null; cfgSave(); };
+  $("c-smart").onchange = e => { S.smart = e.target.checked; S.peek = null; cfgSave(); }; $("c-harm").onchange = e => { S.harm = e.target.checked; S.peek = null; cfgSave(); };
   $("c-wake").onchange = e => { S.wake = e.target.checked; cfgSave(); if (!S.wake && S.wl) S.wl.release(); };
   document.querySelectorAll("nav button").forEach(b => b.onclick = () => showPage(b.dataset.p));
   const pickInto = (id, listFn) => $(id).onchange = e => { const fs = [...e.target.files]; e.target.value = ""; addToList(fs, listFn()); };
   pickInto("f-files", () => null); pickInto("f-dir", () => null); pickInto("f-files2", () => null); pickInto("f-dir2", () => null);
   pickInto("d-files", () => S.detId); pickInto("d-dir", () => S.detId);
-  $("b-play").onclick = togglePlay; $("b-skip").onclick = skip;
+  $("b-play").onclick = togglePlay; $("b-skip").onclick = skip; $("b-prev").onclick = prev;
   $("s-sleep").onchange = e => { const m = +e.target.value; S.sleepAt = m ? Date.now() + m * 60000 : 0; sleepCheck(); };
-  $("b-wrap").onclick = showWrapped; drawViz();
+  $("b-wrap").onclick = showWrapped;
   $("ql").oninput = renderLists; $("b-lsort").onclick = () => { S.lsort = S.lsort === "n" ? "az" : "n"; cfgSave(); renderLists(); }; $("b-lview").onclick = () => { S.lview = S.lview === "grid" ? "rows" : "grid"; cfgSave(); renderLists(); };
-  $("d-back").onclick = () => showPage("lista"); $("d-edit").onclick = openEdit; $("d-pin").onclick = () => togglePin(S.detId); $("d-dup").onclick = () => dupList(S.detId); $("d-del").onclick = () => deleteListId(S.detId);
+  $("d-back").onclick = () => showPage("lista"); $("d-edit").onclick = openEdit; $("d-pin").onclick = () => togglePin(S.detId); $("d-more").onclick = () => { const l = listById(S.detId); menu(l.name, [["Duplicar lista", () => dupList(l.id)], ["Borrar lista", () => deleteListId(l.id), true]]); };
   $("d-play").onclick = () => { const l = listById(S.detId); const items = l.ids.map(id => S.lib.find(t => t.id === id)).filter(Boolean); if (!items.length) return toast("La lista está vacía"); S.listId = l.id; S.sel.clear(); touchList(l); playNow(S.smart ? items[Math.floor(Math.random() * items.length)] : items[0]); };
   $("e-cancel").onclick = () => $("edit").hidden = true; $("e-ok").onclick = saveEdit; $("e-noimg").onclick = () => { editImg = ""; paintCv($("e-cv"), $("e-name").value || "?", ""); };
   $("e-name").oninput = () => { if (!editImg) paintCv($("e-cv"), $("e-name").value || "?", ""); };
   $("e-img").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; try { editImg = await loadCover(f); paintCv($("e-cv"), "", editImg); } catch (er) { toast("No pude abrir esa imagen"); } };
-  $("mini").onclick = ev => { if (ev.target.closest("button")) return; showPage("suena"); }; $("m-play").onclick = togglePlay; $("m-skip").onclick = skip;
+  $("mini").onclick = ev => { if (ev.target.closest("button")) return; showPage("suena"); }; $("m-play").onclick = togglePlay; $("m-skip").onclick = skip; $("m-prev").onclick = prev;
   $("s-theme").value = S.theme; $("s-theme").onchange = e => { S.theme = e.target.value; cfgSave(); applyTheme(); };
   applyTheme(); matchMedia("(prefers-color-scheme: light)").addEventListener && matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);
   $("s-beats").value = String(S.beats); $("s-beats").onchange = e => { S.beats = +e.target.value; cfgSave(); };
   $("s-frac").value = String(S.frac); $("s-frac").onchange = e => { S.frac = +e.target.value; cfgSave(); };
   $("s-max").value = String(S.maxTracks); $("s-max").onchange = e => { S.maxTracks = +e.target.value; cfgSave(); };
   for (const [k, nm] of Object.entries(MOVES)) { if (k === "free_blend") continue; const l = document.createElement("label"); l.innerHTML = '<input type="checkbox"> <span></span>'; l.querySelector("span").textContent = nm.charAt(0) + nm.slice(1).toLowerCase(); const cb = l.querySelector("input"); cb.checked = !S.off.includes(k); cb.onchange = () => { S.off = S.off.filter(x => x !== k); if (!cb.checked) S.off.push(k); cfgSave(); }; $("moves").appendChild(l); }
-  const vol = $("r-vol"); vol.value = S.vol; vol.oninput = () => { S.vol = +vol.value; applySound(); cfgSave(); };
   for (let i = 0; i < 3; i++) { const r = $("e-" + i); r.value = S.eq[i]; $("ev-" + i).textContent = S.eq[i] + " dB"; r.oninput = () => { S.eq[i] = +r.value; $("ev-" + i).textContent = r.value + " dB"; applySound(); cfgSave(); }; }
   $("b-eq0").onclick = () => { S.eq = [0, 0, 0]; for (let i = 0; i < 3; i++) { $("e-" + i).value = 0; $("ev-" + i).textContent = "0 dB"; } applySound(); cfgSave(); };
-  $("b-clear").onclick = async () => { if (confirm("¿Borrar toda la música guardada en este teléfono?")) { if (S.cur) { killDeck(S.cur.d); S.cur = null; } await DB.clear(); await DB.clearLists(); S.lib = []; S.lists = []; S.listId = ""; S.sel.clear(); showPage("inicio"); renderLib(); storageInfo(); } };
+  $("b-clear").onclick = async () => { if (confirm("¿Borrar toda la música guardada en este teléfono?")) { if (S.cur) { if (S.nxt) cancelPlan(); killDeck(S.cur.d); killDeck(S.old); S.old = null; S.cur = null; } S.back = []; S.queue = []; S.lastT = S.peek = S.returning = null; setPlay(false); await DB.clear(); await DB.clearLists(); S.lib = []; S.lists = []; S.listId = ""; S.sel.clear(); showPage("inicio"); renderLib(); storageInfo(); } };
   const net = () => $("net").textContent = navigator.onLine ? "en línea" : "sin internet";
   addEventListener("online", net); addEventListener("offline", net); net();
-  if ("mediaSession" in navigator) { navigator.mediaSession.setActionHandler("play", togglePlay); navigator.mediaSession.setActionHandler("pause", togglePlay); navigator.mediaSession.setActionHandler("nexttrack", skip); }
+  if ("mediaSession" in navigator) { navigator.mediaSession.setActionHandler("play", togglePlay); navigator.mediaSession.setActionHandler("pause", togglePlay); navigator.mediaSession.setActionHandler("nexttrack", skip); navigator.mediaSession.setActionHandler("previoustrack", prev); }
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
   try { await DB.open(); S.lib = (await DB.all()).sort((a, b) => a.added - b.added); S.lists = await DB.lists(); } catch (e) { toast("No pude abrir el almacenamiento del teléfono"); }
   S.lists.forEach(l => { l.desc = l.desc || ""; l.cover = l.cover || ""; l.pin = !!l.pin; l.last = +l.last || 0; });
@@ -666,7 +712,7 @@ async function boot() {
   if (orph.length) { let l = S.lists.find(x => x.id === "l-sinlista"); if (!l) { l = { id: "l-sinlista", name: "Sin lista", ids: [], desc: "Canciones que tenías sueltas", cover: "", pin: false, last: 0 }; S.lists.push(l); } l.ids.push(...orph.map(t => t.id)); try { await DB.putList(l); } catch (e) { } }
   renderLib(); storageInfo(); showResume();
   registerSW();
-  window.__mm = { S, openDet, listsSorted, showPage, renderLib, askList, addToList, pruneOrphans, makeWrapped, sleepCheck, activeLib, plan, tick, addFiles, playNow, skip, posAt, get ctx() { return ctx; }, get master() { return master; } };
+  window.__mm = { S, openDet, listsSorted, showPage, renderLib, askList, addToList, pruneOrphans, makeWrapped, sleepCheck, activeLib, plan, tick, addFiles, playNow, skip, prev, posAt, get ctx() { return ctx; }, get master() { return master; } };
 }
 
 // ---------------------------------------------------------------- actualizaciones (PWA)

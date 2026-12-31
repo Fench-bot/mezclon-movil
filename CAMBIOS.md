@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.6.0 «Cara nueva»
+- El mismo estilo que Mezclón en la PC: Fira Sans y Anton, esquinas casi rectas, íconos propios.
+- Sonando: dos decks, uno arriba del otro, con el tema que suena y el siguiente (título, tiempo, tonalidad, BPM y avance).
+- Botón «Anterior»: reinicia el tema; si recién empezó, mezcla de vuelta al anterior y después sigue con el que estaba sonando.
+- La flecha de pasar reemplaza a «Mezclar ya».
+- En una lista se toca la fila entera para arrancar desde ese tema; se marcan el que suena y el que sigue.
+- Duplicar, borrar lista y quitar canción pasan al menú «…».
+- Se fueron el control de volumen (van los botones del teléfono) y el visualizador.
+
 ## 0.5.0 «Solo listas»
 - Se fue la pestaña «Canciones»: la Biblioteca muestra solo tus listas (también desaparece «Toda la música»).
 - Al agregar canciones o una carpeta, la app pregunta a qué lista van (una que ya tenés o una nueva). Dentro de una lista hay «+ Canciones» y «+ Carpeta» que suman directo a ella.
